@@ -19,13 +19,22 @@ const metrics = new Metrics(variant)
 declare global {
   interface Window {
     app: {
+      waitOpen(): Promise<string>
       dumpMetrics(): MetricsDump
       startWorkload(seed: number, durationS: number): Promise<WorkloadTiming>
       snapshotStats(label: string): Promise<void>
     }
   }
 }
+// Callers of waitOpen() that are still waiting for the channel.
+const openWaiters: ((variant: string) => void)[] = []
+
 window.app = {
+  /** Resolves with the active variant once the DataChannel is open (at once if it already is). */
+  waitOpen() {
+    if (transport) return Promise.resolve(metrics.dump().meta.variant)
+    return new Promise((resolve) => openWaiters.push(resolve))
+  },
   dumpMetrics: () => metrics.dump(),
   /** Draws the seeded script through the normal local path; resolves when done. */
   async startWorkload(seed, durationS) {
@@ -81,6 +90,7 @@ const PALETTE = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e']
 const board = new Whiteboard(app.querySelector<HTMLDivElement>('#board')!, {
   color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
   width: 3,
+  mouseInput: !auto,
   onDraw(segment) {
     if (!transport) return // not connected: drawn locally only
     transport.send({ ...segment, seq: seq++, tSend: now() })
@@ -100,6 +110,7 @@ const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
       updateCounts()
     })
     setStatus('channel open')
+    for (const resolve of openWaiters.splice(0)) resolve(dc.label)
   },
   onClose() {
     transport = null

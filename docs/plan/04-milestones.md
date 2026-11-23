@@ -38,7 +38,7 @@ Rule of thumb: **commit after every step**, and add a line to `docs/llm-usage.md
 | 2.2 | `web/src/workload.ts`: seeded PRNG (e.g. mulberry32), Bézier strokes, 60 Hz point timer, `startWorkload(seed, durationS)`. | The same seed twice gives the same op list (compare hashes) |
 | 2.3 | getStats snapshots (start/end) + `bufferedAmount` sampler every 50 ms, included in `dumpMetrics()`. | Values present in the dump |
 | 2.4 | Heatmap mode for received ops (on both peers) (color by `now() − op.tSend`), legend, toggle key. | Under netem, delayed parts appear red in V2 |
-| 2.5 | Automation API: `window.app = { waitOpen(), startWorkload(), isDone(), dumpMetrics() }`; `?auto=1` disables mouse input. | Every function works from the DevTools console |
+| 2.5 | Automation API: `window.app = { waitOpen(), startWorkload(), snapshotStats(), dumpMetrics() }`. `waitOpen()` and `startWorkload()` return Promises, so Playwright simply awaits them (no `isDone()` polling). `?auto=1` disables mouse input and hides the control bar. | Every function works from the DevTools console |
 
 ## Phase 3: Orchestrator (weeks 5–7)
 

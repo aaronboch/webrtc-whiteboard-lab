@@ -20,6 +20,8 @@ export interface WhiteboardOptions {
   width: number
   /** Called for every segment the user draws (already drawn locally). */
   onDraw(segment: Segment): void
+  /** False in automated runs (?auto=1): mouse input is ignored. Default true. */
+  mouseInput?: boolean
 }
 
 /** Logical coordinates are rounded to 0.1 px: plenty for drawing, smaller JSON. */
@@ -74,10 +76,13 @@ export class Whiteboard {
     this.legend = createLegend()
     container.append(this.legend)
 
-    this.canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e))
-    this.canvas.addEventListener('pointermove', (e) => this.onPointerMove(e))
-    this.canvas.addEventListener('pointerup', (e) => this.onPointerUp(e))
-    this.canvas.addEventListener('pointercancel', (e) => this.onPointerUp(e))
+    // In automated runs a stray click must not mix extra ops into a measurement.
+    if (options.mouseInput !== false) {
+      this.canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e))
+      this.canvas.addEventListener('pointermove', (e) => this.onPointerMove(e))
+      this.canvas.addEventListener('pointerup', (e) => this.onPointerUp(e))
+      this.canvas.addEventListener('pointercancel', (e) => this.onPointerUp(e))
+    }
     new ResizeObserver(() => this.resize()).observe(container)
     this.resize()
   }
