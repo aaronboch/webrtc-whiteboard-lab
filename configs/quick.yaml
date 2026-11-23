@@ -1,0 +1,33 @@
+# Quick campaign for initial testing of the orchestrator and a first look
+# at the results: same matrix as experiment.yaml, but 15 s runs and 2
+# repetitions. Too few ops and repetitions for the report numbers.
+#
+#   uv run harness/orchestrator.py configs/quick.yaml --dry-run
+#   sudo "$(which uv)" run harness/orchestrator.py configs/quick.yaml [--out runs/<campaign>]
+
+seed: 42                # workload seed, the same for every run
+netem_seed: 1000        # netem seed of repetition k = netem_seed + k
+duration_s: 15          # workload (drawing) time
+warmup_s: 3             # after netem is applied, before the workload
+drain_s: 10             # after the workload, before the logs are collected
+repetitions: 2
+
+# Names only; the web app owns the options (web/src/transport.ts).
+variants: [v1, v2]
+
+# Plain netem argument strings ("" = ideal: netem without arguments).
+profiles:
+  ideal:   ""
+  delay:   "delay 40ms 10ms distribution normal"
+  loss2:   "delay 30ms loss 2%"
+  loss10:  "delay 30ms loss 10%"
+  burst:   "delay 30ms loss gemodel 2% 30% 100% 0%"
+  reorder: "delay 30ms reorder 25% 50%"
+  bad:     "delay 80ms 30ms distribution normal loss 5%"
+
+# Point N becomes profile `loss<N>` = "<base> loss <N>%". Points equal to a
+# profile above (loss2, loss10) run once.
+sweep:
+  base: "delay 30ms"
+  loss: [0, 1, 2, 5, 10, 15, 20]
+  variants: [v1, v2]
