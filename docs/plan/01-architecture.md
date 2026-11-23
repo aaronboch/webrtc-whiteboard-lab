@@ -205,6 +205,7 @@ Reproducibility comes from the step-by-step VM guide in `docs/vm-setup.md` inste
   | Flag | Purpose |
   |---|---|
   | `--disable-features=WebRtcHideLocalIpsWithMdns` | Without it, `.local` ICE candidates are used, and they don't resolve in the namespaces. |
+  | `--unsafely-treat-insecure-origin-as-secure=http://10.10.0.1:8000` | Cross-origin isolation (the 5 µs timer instead of 100 µs) needs a secure context. `localhost` is one, `http://10.10.0.1` is not (found in step 3.2). The orchestrator also fails a run whose page is not isolated. |
   | `--disable-gpu` | Avoids GPU-process errors inside the namespace; the VM has no real GPU anyway. |
   | `--disable-background-timer-throttling` | Keeps timers accurate in background windows. |
   | `--disable-renderer-backgrounding` | Prevents background renderers from being deprioritized. |

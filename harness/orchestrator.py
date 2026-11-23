@@ -11,19 +11,46 @@ Usage:
 """
 
 import argparse
+import json
 import os
 import re
+import subprocess
 import sys
+import time
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 import yaml
+from playwright.sync_api import Browser, Page, Playwright, sync_playwright
+
+import netem
+import netns
 
 REPO = Path(__file__).resolve().parent.parent
+WRAPPER = Path(__file__).with_name("chrome-ns.sh")
+SERVER = REPO / "server" / "signaling.py"
+SERVER_HOST, SERVER_PORT = netns.GATEWAY, 8000  # br0, reachable from both namespaces
+NS_A, NS_B = netns.PEERS  # A draws (sender), B receives
+
+# Besides --no-sandbox from chrome-ns.sh (01 §4). Playwright's launch() gives
+# every browser its own temporary profile, so no --user-data-dir is needed.
+CHROME_FLAGS = [
+    "--disable-features=WebRtcHideLocalIpsWithMdns",  # .local candidates don't resolve here
+    "--disable-gpu",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
+    # Cross-origin isolation (the 5 µs timer) needs a secure context;
+    # localhost is one, http://10.10.0.1 is not without this.
+    f"--unsafely-treat-insecure-origin-as-secure=http://{SERVER_HOST}:{SERVER_PORT}",
+]
+OPEN_TIMEOUT_S = 20   # pairing + ICE + DataChannel open
+EMPTY_TIMEOUT_S = 10  # old pages leaving the server
 # Rough time per run beyond warm-up + workload + drain: browser start,
 # pairing, dumps, screenshots, teardown. Only used for the estimate.
-RUN_OVERHEAD_S = 5
+RUN_OVERHEAD_S = 2  # measured in the VM: under 1 s
 
 
 # --- Config (step 3.1) -------------------------------------------------------
@@ -146,35 +173,166 @@ def dry_run(cfg: dict, runs: list[Run], out: Path) -> None:
 
 # --- Session: network + signaling server (step 3.2) --------------------------
 
-def start_server():
-    """Start server/signaling.py as a child process on 10.10.0.1:8000."""
-    raise NotImplementedError("step 3.2")
+def server_status(base_url: str) -> dict:
+    with urllib.request.urlopen(f"{base_url}/status", timeout=2) as response:
+        return json.load(response)
 
 
-def wait_server_empty(timeout_s: float = 10) -> None:
+def start_server(host: str, port: int, log: Path) -> subprocess.Popen:
+    """Start server/signaling.py as a child process; return once it answers.
+
+    Its output goes to `log`. If it exits early (e.g. the port is taken by
+    another server), stop with the log's tail instead of timing out later.
+    """
+    if not (REPO / "web" / "dist" / "index.html").exists():
+        sys.exit("web/dist missing: run `npm run build` in web/ first")
+    base_url = f"http://{host}:{port}"
+    # Otherwise the readiness check below would be answered by that server.
+    try:
+        server_status(base_url)
+        sys.exit(f"a signaling server already runs on {base_url}; stop it first")
+    except OSError:
+        pass
+    log.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(
+        [sys.executable, str(SERVER), "--host", host, "--port", str(port)],
+        stdout=log.open("a"), stderr=subprocess.STDOUT,
+    )
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            tail = log.read_text().strip().splitlines()[-5:]
+            sys.exit(f"signaling server exited (code {proc.returncode}):\n" + "\n".join(tail))
+        try:
+            server_status(base_url)
+            return proc
+        except OSError:
+            time.sleep(0.1)
+    proc.terminate()
+    sys.exit(f"signaling server did not answer on {base_url}")
+
+
+def stop_server(proc: subprocess.Popen) -> None:
+    proc.terminate()  # SIGTERM: the server closes its sockets cleanly
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def wait_server_empty(base_url: str, timeout_s: float = EMPTY_TIMEOUT_S) -> None:
     """Poll the server's /status until no peers are connected.
 
     A new page can otherwise pair with a still-closing page from the
     previous run, and the ops after the break are never sent.
     """
-    raise NotImplementedError("step 3.2")
+    deadline = time.monotonic() + timeout_s
+    while (peers := server_status(base_url)["peers"]) > 0:
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"{peers} peer(s) still connected after {timeout_s} s")
+        time.sleep(0.1)
+
+
+def first_missing(path: Path) -> Path:
+    """The topmost folder of `path` that doesn't exist yet (`path` if all do)."""
+    top = path
+    while not top.parent.exists():
+        top = top.parent
+    return top if not top.exists() else path
+
+
+def chown_to_sudo_user(path: Path) -> None:
+    """Give `path` and everything below to the user who ran sudo.
+
+    Files written as root would otherwise need sudo to delete or edit.
+    """
+    uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
+    if uid is None or gid is None:
+        return
+    for p in [path, *path.rglob("*")]:
+        os.chown(p, int(uid), int(gid))
 
 
 # --- One run (steps 3.2, 3.3) ------------------------------------------------
 
-def launch_browser(playwright, ns: str, headless: bool):
+def launch_browser(playwright: Playwright, ns: str, headless: bool) -> Browser:
     """Chrome in `ns` via chrome-ns.sh, with the measurement flags and a fresh profile."""
-    raise NotImplementedError("step 3.2")
+    return playwright.chromium.launch(
+        executable_path=str(WRAPPER),
+        headless=headless,
+        args=CHROME_FLAGS,
+        env={**os.environ, "NETNS": ns},  # replaces the env, so keep the rest
+    )
 
 
-def run_once(playwright, cfg: dict, run: Run, out: Path) -> None:
-    """Execute one run and write its folder (02 §4).
+def wait_open(page: Page, timeout_s: float = OPEN_TIMEOUT_S) -> str:
+    """app.waitOpen() with a timeout (evaluate itself would wait forever)."""
+    return page.evaluate(
+        """ms => Promise.race([
+            app.waitOpen(),
+            new Promise((_, reject) => setTimeout(
+                () => reject(new Error(`DataChannel not open after ${ms} ms`)), ms)),
+        ])""",
+        timeout_s * 1000,
+    )
 
-    wait server empty -> launch A + B -> waitOpen -> netem (+seed) ->
-    warm-up -> snapshotStats('start') -> workload on A -> drain ->
-    snapshotStats('end') -> dumps, tc stats, screenshots -> meta.json last.
+
+def now_ms() -> float:
+    """Wall clock in ms, the same scale as the pages' now() (timeOrigin + performance.now())."""
+    return time.time() * 1000
+
+
+def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path, base_url: str) -> dict:
+    """Execute one run and write the events into `folder` (02 §4).
+
+    Returns the timestamps and tc counters for meta.json (step 3.3).
+    Netem is cleared and both browsers are closed however the run ends.
     """
-    raise NotImplementedError("step 3.2")
+    folder.mkdir(parents=True, exist_ok=True)
+    url = f"{base_url}/?variant={run.variant}&auto=1"
+    browsers: list[Browser] = []
+    t: dict[str, float] = {}
+    try:
+        # A fresh qdisc per run, so the tc counters start at 0.
+        netem.clear()
+        wait_server_empty(base_url)
+        t["launch"] = now_ms()
+        browsers = [launch_browser(playwright, ns, cfg.get("headless", True)) for ns in (NS_A, NS_B)]
+        page_a, page_b = (b.new_page() for b in browsers)
+        page_a.goto(url)
+        page_b.goto(url)
+        for name, page in (("A", page_a), ("B", page_b)):
+            variant = wait_open(page)
+            if variant != run.variant:
+                raise RuntimeError(f"peer {name} runs {variant!r}, expected {run.variant!r}")
+            # Without isolation, timestamps are rounded to 100 µs.
+            if not page.evaluate("() => crossOriginIsolated"):
+                raise RuntimeError(f"peer {name} is not cross-origin isolated")
+        t["open"] = now_ms()
+
+        netem.apply(run.netem_command())
+        t["netem_applied"] = now_ms()
+        time.sleep(cfg["warmup_s"])
+        for page in (page_a, page_b):
+            page.evaluate("label => app.snapshotStats(label)", "start")
+
+        timing = page_a.evaluate("([seed, d]) => app.startWorkload(seed, d)",
+                                 [cfg["seed"], cfg["duration_s"]])
+        t["workload_start"], t["workload_end"] = timing["tStart"], timing["tEnd"]
+        time.sleep(cfg["drain_s"])
+        t["drain_end"] = now_ms()
+        for page in (page_a, page_b):
+            page.evaluate("label => app.snapshotStats(label)", "end")
+
+        for name, page in (("a", page_a), ("b", page_b)):
+            dump = page.evaluate("() => app.dumpMetrics()")
+            (folder / f"events_{name}.json").write_text(json.dumps(dump))
+        tc = netem.stats()
+        return {"timestamps": t, "tc": tc}
+    finally:
+        netem.clear()
+        for browser in browsers:
+            browser.close()
 
 
 def write_meta(cfg: dict, run: Run, folder: Path, timestamps: dict, dumps: dict) -> None:
@@ -186,10 +344,26 @@ def write_meta(cfg: dict, run: Run, folder: Path, timestamps: dict, dumps: dict)
 
 # --- Matrix and manual mode (steps 3.4, 3.5) ---------------------------------
 
-def run_matrix(cfg: dict, runs: list[Run], out: Path) -> None:
-    """Run everything not yet finished; a failed run gets error.txt and the
-    campaign continues. netem is always cleared and browsers closed."""
-    raise NotImplementedError("step 3.4")
+def run_matrix(cfg: dict, runs: list[Run], out: Path, limit: int | None = None) -> None:
+    """Run the matrix (or its first `limit` runs) in one session.
+
+    Step 3.4 adds: skip finished runs (resume), error.txt per failed run.
+    """
+    netns.up()
+    # Everything created from here (e.g. runs/ itself) goes back to the user.
+    owned = first_missing(out)
+    server = start_server(SERVER_HOST, SERVER_PORT, out / "server.log")
+    base_url = f"http://{SERVER_HOST}:{SERVER_PORT}"
+    todo = runs[:limit]
+    try:
+        with sync_playwright() as playwright:
+            for i, run in enumerate(todo, 1):
+                print(f"[{i}/{len(todo)}] {run.variant} {run.profile} rep{run.rep}", flush=True)
+                run_once(playwright, cfg, run, run.path(out), base_url)
+                chown_to_sudo_user(owned)
+    finally:
+        stop_server(server)
+        chown_to_sudo_user(owned)
 
 
 def manual(cfg: dict, profile: str, variant: str) -> None:
@@ -209,6 +383,7 @@ def main() -> None:
                         help="open 2 headed browsers for drawing by hand")
     parser.add_argument("--profile", default="ideal", help="starting profile for --manual")
     parser.add_argument("--variant", default="v1", help="variant for --manual")
+    parser.add_argument("--limit", type=int, help="only the first N runs (testing)")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -222,7 +397,7 @@ def main() -> None:
     if args.manual:
         manual(cfg, args.profile, args.variant)
     else:
-        run_matrix(cfg, expand(cfg), out)
+        run_matrix(cfg, expand(cfg), out, args.limit)
 
 
 if __name__ == "__main__":

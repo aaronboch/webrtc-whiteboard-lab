@@ -20,6 +20,10 @@ Messages (JSON over the WebSocket):
         {"type": "clear"}                   sent to both peers
         {"type": "set_profile", "name": s}  step 3.6 (manual mode only)
 
+HTTP:
+    GET /status -> {"peers": n}             registered peers; the orchestrator
+                                            waits for 0 before each run
+
 Usage:
     uv run server/signaling.py [--host 0.0.0.0] [--port 8000]
 """
@@ -157,6 +161,11 @@ async def add_isolation_headers(request: web.Request, response: web.StreamRespon
     response.headers.update(ISOLATION_HEADERS)
 
 
+async def status(request: web.Request) -> web.Response:
+    """Number of registered peers (rejected `full` sockets don't count)."""
+    return web.json_response({"peers": len(request.app[PEERS])})
+
+
 async def index(request: web.Request) -> web.FileResponse:
     return web.FileResponse(WEB_DIST / "index.html")
 
@@ -168,6 +177,7 @@ def make_app() -> web.Application:
     app.on_shutdown.append(close_sockets)
     app.on_response_prepare.append(add_isolation_headers)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/status", status)
     # The built app; missing until `npm run build` has run in web/.
     if WEB_DIST.is_dir():
         app.router.add_get("/", index)
