@@ -61,7 +61,7 @@ Per run:
 7. Collect the logs, getStats data, `tc -s` output and screenshots.
 8. Clear netem and close both browsers.
 
-Output goes to `runs/<timestamp>/<variant>/<profile>/rep<k>/`:
+Output goes to `runs/<campaign>/<variant>/<profile>/rep<k>/` (`<campaign>` is `--out`, default a timestamp; see `01` §4):
 
 ```
 events_a.json  events_b.json  stats.json  tc.txt  meta.json  canvas_a.png  canvas_b.png

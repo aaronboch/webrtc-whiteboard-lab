@@ -44,7 +44,7 @@ Rule of thumb: **commit after every step**, and add a line to `docs/llm-usage.md
 
 | Step | Task | Done when |
 |---|---|---|
-| 3.1 | `configs/experiment.yaml` + loader: expands variants × profiles × repetitions into a list of runs. | `--dry-run` prints the list of runs |
+| 3.1 | `configs/experiment.yaml` + loader: expands variants × profiles × repetitions plus the loss sweep into a list of runs (sweep points that equal a profile run once; see `01` §4). | `--dry-run` prints the list of runs and the estimated campaign time, without root |
 | 3.2 | Start the signaling server once per session. `run_once()`: wait until the server has no peers left from the previous run, launch both browsers in their namespaces, open the page, wait for the channel to open, apply netem, warm up 3 s, run the workload, drain, `dumpMetrics()`, clear netem, close the browsers. **Why the wait:** the server may not have seen the old pages' close yet; a new page can then pair with a closing one, the pairing breaks during the workload and the rest of the ops are never sent (seen in a step 2.2 test). A small `/status` endpoint on the server (number of connected peers) makes the wait easy. | A single `v1/ideal` run writes `events_a.json` + `events_b.json`; two runs back to back both send every op |
 | 3.3 | Add `meta.json` (variant, profile, netem args, workload and netem seed, Chrome/kernel/iproute2 versions, git commit, timestamps), `tc.txt` and screenshots. | Run folder complete |
 | 3.4 | Matrix loop with `try/finally` cleanup (netem always cleared, browsers closed); skip already finished runs (resume). | Killing it halfway and restarting continues the campaign |

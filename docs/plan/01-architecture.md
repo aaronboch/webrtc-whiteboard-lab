@@ -167,7 +167,7 @@ exec ip netns exec "$NETNS" google-chrome --no-sandbox "$@"
 - Dropping back to a normal user (e.g. `sudo -u`) is **not** an option:
   - sudo closes the inherited file descriptors, which kills Playwright's control pipe.
   - Playwright would also create Chrome's temporary profile directory as root, and the unprivileged Chrome couldn't write to it.
-- For headed windows (demo), allow root to use the display once with `xhost +SI:localuser:root`.
+- For headed windows (`--manual`, demo): Plasma 6 runs Wayland, and root Chrome windows stay empty through XWayland. Chrome therefore runs natively on Wayland (`--ozone-platform=wayland`), and the orchestrator passes the session's `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` through to it (see `docs/vm-setup.md`). No `xhost` is needed.
 
 ### 3.2 Considered alternative: Docker containers
 
@@ -205,9 +205,12 @@ Reproducibility comes from the step-by-step VM guide in `docs/vm-setup.md` inste
   | Flag | Purpose |
   |---|---|
   | `--disable-features=WebRtcHideLocalIpsWithMdns` | Without it, `.local` ICE candidates are used, and they don't resolve in the namespaces. |
+  | `--disable-gpu` | Avoids GPU-process errors inside the namespace; the VM has no real GPU anyway. |
   | `--disable-background-timer-throttling` | Keeps timers accurate in background windows. |
   | `--disable-renderer-backgrounding` | Prevents background renderers from being deprioritized. |
   | `--disable-backgrounding-occluded-windows` | Keeps covered windows running at full speed. |
+
+  Each browser also gets a fresh profile directory. Measurements run headless.
 
 ### Profiles
 
@@ -244,14 +247,10 @@ drain_s: 10
 repetitions: 5
 headless: true
 
-variants:
-  v1:        { channel: unreliable }
-  v2:        { channel: reliable_ordered }
-  v3-arq:    { channel: unreliable, ack: sack, redundancyK: 0 }
-  v3-nack:   { channel: unreliable, ack: nack, redundancyK: 0 }
-  v3-red:    { channel: unreliable, ack: none, redundancyK: 2 }
-  v3-hybrid: { channel: unreliable, ack: sack, redundancyK: 1, liveFirst: true }
-  v3-sem:    { channel: unreliable, ack: none, strokeRepair: true }
+# Names only: the web app owns each variant's options (transport.ts), and
+# meta.json records the options the page reports. V3 names are added here
+# once the page supports them (e.g. v3-arq, v3-nack, v3-red, v3-hybrid, v3-sem).
+variants: [v1, v2]
 
 profiles:
   ideal:  ""
@@ -262,5 +261,14 @@ profiles:
 sweep:
   base: "delay 30ms"
   loss: [0, 1, 2, 5, 10, 15, 20]
-  variants: [v1, v2, v3-hybrid]   # only the interesting ones (runtime)
+  variants: [v1, v2]   # later also v3-hybrid; only the interesting ones (runtime)
 ```
+
+**How the loader expands the matrix** (`orchestrator.py --dry-run` prints the result):
+
+- Runs = variants × profiles × repetitions, plus sweep variants × sweep points × repetitions.
+- Sweep point N is named `loss<N>` with args `<base> loss <N>%`, the same naming the profiles use.
+  - A sweep point whose name is already a profile **with the same args** is the same cell and runs once (e.g. `loss2`, `loss10`). Running it twice would repeat the same conditions with the same netem seed and add no information.
+  - The same name with **different args** is a config error, so two conditions never share a folder.
+- Per run, `meta.json` also stores `d_base_ms` (the first `delay` in the args, 0 if none) and `sweep_loss_pct` (N if the run is a sweep point, e.g. also `loss10` for a sweep variant; null otherwise, even for `bad` with its 5% loss). The analysis reads these instead of parsing netem strings, and selects sweep runs by `sweep_loss_pct`.
+- Output goes to `runs/<campaign>/<variant>/<profile>/rep<k>/`. `--out runs/<campaign>` picks the folder (default: a new timestamp). Rerunning with the same `--out` resumes: runs that already have `meta.json` (written last) are skipped.
