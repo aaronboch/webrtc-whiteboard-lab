@@ -184,11 +184,12 @@ def server_status(base_url: str) -> dict:
         return json.load(response)
 
 
-def start_server(host: str, port: int, log: Path) -> subprocess.Popen:
+def start_server(host: str, port: int, log: Path | None, extra_args: tuple[str, ...] = ()) -> subprocess.Popen:
     """Start server/signaling.py as a child process; return once it answers.
 
-    Its output goes to `log`. If it exits early (e.g. the port is taken by
-    another server), stop with the log's tail instead of timing out later.
+    Its output goes to `log`, or to this terminal if None (manual mode).
+    If it exits early (e.g. the port is taken by another server), stop with
+    its last lines instead of timing out later.
     """
     if not (REPO / "web" / "dist" / "index.html").exists():
         sys.exit("web/dist missing: run `npm run build` in web/ first")
@@ -199,15 +200,18 @@ def start_server(host: str, port: int, log: Path) -> subprocess.Popen:
         sys.exit(f"a signaling server already runs on {base_url}; stop it first")
     except OSError:
         pass
-    log.parent.mkdir(parents=True, exist_ok=True)
+    output = None
+    if log is not None:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        output = log.open("a")
     proc = subprocess.Popen(
-        [sys.executable, str(SERVER), "--host", host, "--port", str(port)],
-        stdout=log.open("a"), stderr=subprocess.STDOUT,
+        [sys.executable, str(SERVER), "--host", host, "--port", str(port), *extra_args],
+        stdout=output, stderr=subprocess.STDOUT,
     )
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if proc.poll() is not None:
-            tail = log.read_text().strip().splitlines()[-5:]
+            tail = log.read_text().strip().splitlines()[-5:] if log else ["(see above)"]
             sys.exit(f"signaling server exited (code {proc.returncode}):\n" + "\n".join(tail))
         try:
             server_status(base_url)
@@ -261,14 +265,36 @@ def chown_to_sudo_user(path: Path) -> None:
 
 # --- One run (steps 3.2, 3.3) ------------------------------------------------
 
+def wayland_env() -> dict[str, str]:
+    """The desktop session's Wayland socket, for headed Chrome as root.
+
+    sudo drops WAYLAND_DISPLAY and XDG_RUNTIME_DIR, so unless they were
+    passed through, use the sudo user's runtime dir and its wayland socket.
+    (Through XWayland, root's Chrome windows stay empty; docs/vm-setup.md.)
+    """
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.environ.get('SUDO_UID', os.getuid())}"
+    display = os.environ.get("WAYLAND_DISPLAY")
+    if not display:
+        sockets = sorted(p.name for p in Path(runtime).glob("wayland-*") if p.suffix != ".lock")
+        if not sockets:
+            sys.exit(f"no Wayland socket in {runtime}; run from the desktop session or pass "
+                     "WAYLAND_DISPLAY and XDG_RUNTIME_DIR through sudo")
+        display = sockets[0]
+    return {"XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": display}
+
+
 def launch_browser(playwright: Playwright, ns: str, headless: bool) -> Browser:
-    """Chrome in `ns` via chrome-ns.sh, with the measurement flags and a fresh profile."""
+    """Chrome in `ns` via chrome-ns.sh, with the measurement flags and a fresh profile.
+
+    Headed (manual mode) runs natively on Wayland.
+    """
+    env = {**os.environ, "NETNS": ns}  # replaces the env, so keep the rest
+    args = list(CHROME_FLAGS)
+    if not headless:
+        env |= wayland_env()
+        args.append("--ozone-platform=wayland")
     return playwright.chromium.launch(
-        executable_path=str(WRAPPER),
-        headless=headless,
-        args=CHROME_FLAGS,
-        env={**os.environ, "NETNS": ns},  # replaces the env, so keep the rest
-    )
+        executable_path=str(WRAPPER), headless=headless, args=args, env=env)
 
 
 def wait_open(page: Page, timeout_s: float = OPEN_TIMEOUT_S) -> str:
@@ -452,9 +478,56 @@ def run_matrix(cfg: dict, runs: list[Run], out: Path, limit: int | None = None) 
     print(f"{len(failed)} failed; rerun with the same --out to retry them")
 
 
+def all_profiles(cfg: dict) -> dict[str, str]:
+    """Profile name -> netem args, sweep points included."""
+    return {**cfg["profiles"], **{name: args for name, (args, _) in sweep_points(cfg).items()}}
+
+
 def manual(cfg: dict, profile: str, variant: str) -> None:
-    """Two headed Chromes (Wayland), no workload, until Ctrl+C."""
-    raise NotImplementedError("step 3.5")
+    """Two headed Chromes (A in ns_a, B in ns_b) for drawing by hand.
+
+    No workload; the profile is applied once the channel is open and stays
+    until Ctrl+C, which clears netem and closes everything.
+    """
+    profiles = all_profiles(cfg)
+    if profile not in profiles:
+        sys.exit(f"unknown profile {profile!r}; choose from {', '.join(profiles)}")
+    if variant not in cfg["variants"]:
+        sys.exit(f"unknown variant {variant!r}; choose from {', '.join(cfg['variants'])}")
+    netns.up()
+    # The server switches netem itself when a page picks another profile (3.6).
+    server = start_server(SERVER_HOST, SERVER_PORT, None,
+                          ("--profiles", json.dumps(profiles), "--profile", profile))
+    base_url = f"http://{SERVER_HOST}:{SERVER_PORT}"
+    browsers: list[Browser] = []
+    try:
+        with sync_playwright() as playwright:
+            try:
+                pages = []
+                for ns in (NS_A, NS_B):
+                    browsers.append(launch_browser(playwright, ns, headless=False))
+                    page = browsers[-1].new_page(no_viewport=True)  # page follows the window size
+                    page.goto(f"{base_url}/?variant={variant}")
+                    pages.append(page)
+                for page in pages:
+                    wait_open(page)
+                netem.apply(profiles[profile])
+                print(f"{variant} with profile {profile} ({profiles[profile] or 'netem without args'}); "
+                      "draw in both windows, switch profiles in the control bar, Ctrl+C to quit",
+                      flush=True)
+                while True:
+                    time.sleep(1)
+            finally:
+                netem.clear()
+                for browser in browsers:
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass  # Ctrl+C may have reached Chrome first
+    except KeyboardInterrupt:
+        print("\nnetem cleared, browsers closed")
+    finally:
+        stop_server(server)
 
 
 def main() -> None:

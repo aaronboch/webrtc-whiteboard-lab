@@ -62,6 +62,7 @@ const hud = new Hud(app.querySelector<HTMLElement>('#bar')!, {
   // The server echoes `clear` to both peers, this one included.
   onClearAll: () => signaling.sendClear(),
   onToggleView: toggleView,
+  onSelectProfile: (name) => signaling.sendSetProfile(name),
 })
 
 function toggleView(): void {
@@ -134,4 +135,6 @@ const signaling = new Signaling(signalingUrl(), {
   onFull: () => setStatus('server full (2 peers already connected), retrying'),
   onDisconnected: () => setStatus('signaling server unreachable, retrying'),
   onClear: clearBoard,
+  onProfiles: (names, current) => hud.setProfiles(names, current),
+  onProfileChanged: (name) => hud.setProfile(name),
 })

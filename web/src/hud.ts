@@ -1,7 +1,7 @@
 // Top bar: HUD on the left (variant, connection state, op counters) and the
 // control bar on the right (docs/plan/01-architecture.md §2 "Live controls").
-// Later steps add the network profile (3.6), the live p95 (2.x) and the
-// heatmap toggle (2.4) here.
+// The network profile dropdown only appears in manual mode, when the server
+// sends the profile list (step 3.6).
 
 export interface HudOptions {
   variant: string
@@ -13,6 +13,8 @@ export interface HudOptions {
   onClearAll(): void
   /** Toggle true color / latency heatmap (also on the H key). */
   onToggleView(): void
+  /** Ask for another netem profile; the HUD changes on the server's answer. */
+  onSelectProfile(name: string): void
 }
 
 export class Hud {
@@ -22,6 +24,8 @@ export class Hud {
   private readonly stateEl: HTMLElement
   private readonly countsEl: HTMLElement
   private readonly viewButton: HTMLButtonElement
+  private readonly profileLabel: HTMLElement
+  private readonly profileSelect: HTMLSelectElement
 
   constructor(container: HTMLElement, options: HudOptions) {
     container.innerHTML = `
@@ -32,6 +36,9 @@ export class Hud {
         <span class="counts"></span>
       </div>
       <div class="controls">
+        <label class="profile" hidden title="netem profile on both peers (switched live by the server)">
+          Network <select></select>
+        </label>
         <button data-action="clear-local">Clear local</button>
         <button data-action="clear-all">Clear all</button>
         <button data-action="view" title="Toggle the latency heatmap (key H)">Heatmap (H)</button>
@@ -50,6 +57,13 @@ export class Hud {
       .addEventListener('click', () => options.onClearAll())
     this.viewButton = controls.querySelector<HTMLButtonElement>('[data-action="view"]')!
     this.viewButton.addEventListener('click', () => options.onToggleView())
+    this.profileLabel = controls.querySelector<HTMLElement>('.profile')!
+    this.profileSelect = this.profileLabel.querySelector('select')!
+    this.profileSelect.addEventListener('change', () => {
+      options.onSelectProfile(this.profileSelect.value)
+      // Disabled until the server confirms with profile_changed.
+      this.profileSelect.disabled = true
+    })
 
     this.setVariant(null)
     this.setCounts(0, 0)
@@ -72,6 +86,19 @@ export class Hud {
     const mismatch = active !== null && active !== this.requested
     this.mismatchEl.textContent = mismatch ? `page asked for ${this.requested}` : ''
     this.mismatchEl.hidden = !mismatch
+  }
+
+  /** Manual mode: fill and show the profile dropdown. */
+  setProfiles(names: string[], current: string): void {
+    this.profileSelect.replaceChildren(...names.map((name) => new Option(name, name)))
+    this.setProfile(current)
+    this.profileLabel.hidden = false
+  }
+
+  /** The profile netem currently runs (both peers show the same). */
+  setProfile(name: string): void {
+    this.profileSelect.value = name
+    this.profileSelect.disabled = false
   }
 
   /** Show which view is active (pressed look on the heatmap button). */

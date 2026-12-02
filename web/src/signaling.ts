@@ -15,11 +15,14 @@ export type ServerMessage =
   | { type: 'full' }
   | { type: 'signal'; data: SignalData }
   | { type: 'clear' }
+  | { type: 'profiles'; names: string[]; current: string }
+  | { type: 'profile_changed'; name: string }
 
-/** Messages a client sends to the server (`set_profile` follows in step 3.6). */
+/** Messages a client sends to the server. */
 type ClientMessage =
   | { type: 'signal'; data: SignalData }
   | { type: 'clear' }
+  | { type: 'set_profile'; name: string }
 
 export interface SignalingHandlers {
   /** Waiting for a partner (first peer, or after `peer_left`). */
@@ -33,6 +36,10 @@ export interface SignalingHandlers {
   /** Connection to the server lost (not after `full`); a retry follows. */
   onDisconnected(): void
   onClear(): void
+  /** Manual mode only: the netem profiles to choose from and the active one. */
+  onProfiles(names: string[], current: string): void
+  /** The server switched netem (after either peer's request). */
+  onProfileChanged(name: string): void
 }
 
 /** Delay before reconnecting after `full` or a lost connection. */
@@ -86,6 +93,11 @@ export class Signaling {
     this.send({ type: 'clear' })
   }
 
+  /** Ask the server to switch the netem profile (manual mode). */
+  sendSetProfile(name: string): void {
+    this.send({ type: 'set_profile', name })
+  }
+
   private dispatch(msg: ServerMessage): void {
     const h = this.handlers
     switch (msg.type) {
@@ -101,6 +113,10 @@ export class Signaling {
         return h.onFull()
       case 'clear':
         return h.onClear()
+      case 'profiles':
+        return h.onProfiles(msg.names, msg.current)
+      case 'profile_changed':
+        return h.onProfileChanged(msg.name)
     }
   }
 

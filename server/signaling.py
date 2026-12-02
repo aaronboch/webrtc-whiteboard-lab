@@ -14,11 +14,20 @@ Messages (JSON over the WebSocket):
         {"type": "full"}                    already 2 peers; connection closed
         {"type": "signal", "data": {...}}   forwarded from the partner
         {"type": "clear"}                   clear canvas and counters
+        {"type": "profiles", "names": [...], "current": s}
+                                            on join, manual mode only: the
+                                            netem profiles to choose from
+        {"type": "profile_changed", "name": s}
+                                            netem switched (to both peers)
 
     client -> server
         {"type": "signal", "data": {...}}   offer/answer/ICE, sent to the partner
         {"type": "clear"}                   sent to both peers
-        {"type": "set_profile", "name": s}  step 3.6 (manual mode only)
+        {"type": "set_profile", "name": s}  switch netem live (manual mode only)
+
+Manual mode (--profiles, started as root by `orchestrator.py --manual`): the
+server applies netem itself on `set_profile`. Without --profiles (measurements,
+development without root) `set_profile` is ignored and no profiles are sent.
 
 HTTP:
     GET /status -> {"peers": n}             registered peers; the orchestrator
@@ -26,20 +35,43 @@ HTTP:
 
 Usage:
     uv run server/signaling.py [--host 0.0.0.0] [--port 8000]
+    [--profiles '{"ideal": "", "loss10": "delay 30ms loss 10%"}' --profile ideal]
 """
 
 import argparse
+import asyncio
+import json
+import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
-WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+REPO = Path(__file__).resolve().parent.parent
+WEB_DIST = REPO / "web" / "dist"
 MAX_PEERS = 2
+
+sys.path.insert(0, str(REPO / "harness"))
+import netem  # noqa: E402  (only used in manual mode, as root)
 
 # Connected peers in join order (at most MAX_PEERS).
 PEERS = web.AppKey("peers", list[web.WebSocketResponse])
 # Every open WebSocket, registered or not, so shutdown can close them all.
 SOCKETS = web.AppKey("sockets", set[web.WebSocketResponse])
+
+
+@dataclass
+class Netem:
+    """Manual mode: the profiles to choose from and the one applied.
+
+    One object set at startup and changed in place: aiohttp deprecates
+    reassigning app keys once the app is running.
+    """
+    profiles: dict[str, str]  # name -> netem args
+    current: str
+
+
+NETEM = web.AppKey("netem", Netem | None)  # None = live switching off
 
 
 async def send(ws: web.WebSocketResponse, msg: dict) -> None:
@@ -64,6 +96,9 @@ async def join(app: web.Application, ws: web.WebSocketResponse) -> bool:
         await send(ws, {"type": "full"})
         return False
     peers.append(ws)
+    state = app[NETEM]
+    if state is not None:
+        await send(ws, {"type": "profiles", "names": list(state.profiles), "current": state.current})
     if len(peers) == 1:
         await send(ws, {"type": "wait"})
     else:
@@ -105,9 +140,34 @@ async def handle_message(app: web.Application, ws: web.WebSocketResponse, msg: d
         for peer in peers:
             await send(peer, {"type": "clear"})
     elif kind == "set_profile":
-        print(f"set_profile {msg.get('name')!r} ignored (step 3.6)", flush=True)
+        await set_profile(app, msg.get("name"))
     else:
         print(f"unknown message type {kind!r} ignored", flush=True)
+
+
+async def set_profile(app: web.Application, name: object) -> None:
+    """Apply a netem profile in both namespaces and tell both peers.
+
+    `qdisc replace` changes netem in place, so the connections stay up.
+    tc runs in a thread so the event loop keeps relaying meanwhile.
+    """
+    state = app[NETEM]
+    if state is None:
+        print(f"set_profile {name!r} ignored (not in manual mode)", flush=True)
+        return
+    if not isinstance(name, str) or name not in state.profiles:
+        print(f"set_profile: unknown profile {name!r} ignored", flush=True)
+    else:
+        args = state.profiles[name]
+        try:
+            await asyncio.to_thread(netem.apply, args)
+            state.current = name
+            print(f"profile {name} ({args or 'netem without args'})", flush=True)
+        except Exception as error:  # keep serving with the old profile
+            print(f"set_profile {name!r} failed: {error}", flush=True)
+    # Always answer: the dropdown stays disabled until it hears the outcome.
+    for peer in app[PEERS]:
+        await send(peer, {"type": "profile_changed", "name": state.current})
 
 
 async def ws_handler(request: web.Request) -> web.WebSocketResponse:
@@ -170,10 +230,11 @@ async def index(request: web.Request) -> web.FileResponse:
     return web.FileResponse(WEB_DIST / "index.html")
 
 
-def make_app() -> web.Application:
+def make_app(profiles: dict[str, str] | None = None, current: str = "") -> web.Application:
     app = web.Application()
     app[PEERS] = []
     app[SOCKETS] = set()
+    app[NETEM] = Netem(profiles, current) if profiles is not None else None
     app.on_shutdown.append(close_sockets)
     app.on_response_prepare.append(add_isolation_headers)
     app.router.add_get("/ws", ws_handler)
@@ -189,8 +250,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Signaling server for the 2-peer whiteboard.")
     parser.add_argument("--host", default="0.0.0.0", help="0.0.0.0 = all interfaces, incl. br0")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--profiles", type=json.loads,
+                        help="manual mode: JSON object profile name -> netem args")
+    parser.add_argument("--profile", default="",
+                        help="manual mode: the profile already applied at start")
     args = parser.parse_args()
-    web.run_app(make_app(), host=args.host, port=args.port)
+    if args.profiles is not None and args.profile not in args.profiles:
+        sys.exit(f"--profile {args.profile!r} is not in --profiles")
+    web.run_app(make_app(args.profiles, args.profile), host=args.host, port=args.port)
 
 
 if __name__ == "__main__":
