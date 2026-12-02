@@ -64,8 +64,12 @@ Per run:
 Output goes to `runs/<campaign>/<variant>/<profile>/rep<k>/` (`<campaign>` is `--out`, default a timestamp; see `01` §4):
 
 ```
-events_a.json  events_b.json  stats.json  tc.txt  meta.json  canvas_a.png  canvas_b.png
+events_a.json  events_b.json  meta.json  canvas_a.png  canvas_b.png  heatmap_b.png
 ```
+
+- `events_*.json` is each page's dump, including its getStats snapshots.
+- `meta.json` (written last, marks the run as finished) also holds the `tc -s` counters per namespace, the negotiated channel options and the versions (Chrome, kernel, iproute2, git commit + dirty flag). No separate `stats.json` or `tc.txt`.
+- `heatmap_b.png` is B's canvas in the latency heatmap view.
 
 ## 5. Metrics (`analysis/analyze.py`)
 

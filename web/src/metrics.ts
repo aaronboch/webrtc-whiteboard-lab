@@ -60,11 +60,21 @@ export interface WorkloadInfo {
   tEnd: number
 }
 
+/** Options of the open DataChannel as the browser reports them. */
+export interface ChannelInfo {
+  label: string
+  ordered: boolean
+  maxRetransmits: number | null
+  maxPacketLifeTime: number | null
+}
+
 export interface MetricsDump {
   meta: {
     /** Variant of the open DataChannel (the offerer's), else the requested one. */
     variant: string
     requestedVariant: string
+    /** The negotiated channel options; null until the channel has opened. */
+    channel: ChannelInfo | null
     timeOrigin: number
     userAgent: string
     /** True when the page is cross-origin isolated: timer resolution 5 µs, else 100 µs. */
@@ -80,6 +90,7 @@ export interface MetricsDump {
 export class Metrics {
   private readonly requestedVariant: string
   private variant: string
+  private channel: ChannelInfo | null = null
   private sends: SendEvent[] = []
   private recvs: RecvEvent[] = []
   /** Distinct seqs received, for duplicate detection and the HUD count. */
@@ -95,9 +106,11 @@ export class Metrics {
     this.variant = requestedVariant
   }
 
-  /** The variant actually running (from the DataChannel label). */
-  setVariant(variant: string): void {
-    this.variant = variant
+  /** The channel actually running: the variant is its label (set by the offerer). */
+  setChannel(dc: RTCDataChannel): void {
+    this.variant = dc.label
+    const { label, ordered, maxRetransmits, maxPacketLifeTime } = dc
+    this.channel = { label, ordered, maxRetransmits, maxPacketLifeTime }
   }
 
   /** Sample dc.bufferedAmount every SAMPLE_MS while the channel is open. */
@@ -169,6 +182,7 @@ export class Metrics {
       meta: {
         variant: this.variant,
         requestedVariant: this.requestedVariant,
+        channel: this.channel,
         timeOrigin: performance.timeOrigin,
         userAgent: navigator.userAgent,
         crossOriginIsolated: window.crossOriginIsolated,

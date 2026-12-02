@@ -102,7 +102,7 @@ const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
   onOpen(dc) {
     // The offerer named the channel after its variant; that one is running.
     hud.setVariant(dc.label)
-    metrics.setVariant(dc.label)
+    metrics.setChannel(dc)
     metrics.startSampling(dc)
     transport = createTransport(dc, metrics)
     transport.onOp((op, tRecv) => {

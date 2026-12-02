@@ -13,10 +13,13 @@ Usage:
 import argparse
 import json
 import os
+import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
+import traceback
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
@@ -48,6 +51,7 @@ CHROME_FLAGS = [
 ]
 OPEN_TIMEOUT_S = 20   # pairing + ICE + DataChannel open
 EMPTY_TIMEOUT_S = 10  # old pages leaving the server
+MAX_FAILS_IN_A_ROW = 3  # then the setup is broken, not the run: stop
 # Rough time per run beyond warm-up + workload + drain: browser start,
 # pairing, dumps, screenshots, teardown. Only used for the estimate.
 RUN_OVERHEAD_S = 2  # measured in the VM: under 1 s
@@ -115,8 +119,10 @@ def sweep_points(cfg: dict) -> dict[str, tuple[str, float]]:
     otherwise two conditions would share a folder, so that is an error.
     """
     sweep = cfg.get("sweep")
+    if not sweep:
+        return {}
     points = {}
-    for n in sweep["loss"] if sweep else []:
+    for n in sweep["loss"]:
         name, args = f"loss{n:g}", f"{sweep['base']} loss {n:g}%"
         existing = cfg["profiles"].get(name)
         if existing is not None and existing != args:
@@ -282,10 +288,34 @@ def now_ms() -> float:
     return time.time() * 1000
 
 
-def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path, base_url: str) -> dict:
-    """Execute one run and write the events into `folder` (02 §4).
+def system_versions() -> dict:
+    """Kernel, iproute2 and git state, once per session (Chrome is per run)."""
+    def out(*cmd: str) -> str:
+        return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
+    # As root, git refuses a repo owned by another user unless it is marked safe.
+    git = ("git", "-c", f"safe.directory={REPO}", "-C", str(REPO))
+    return {
+        "kernel": platform.release(),
+        "iproute2": out("ip", "-V"),
+        "git_commit": out(*git, "rev-parse", "HEAD"),
+        # Uncommitted changes in tracked files: the commit alone doesn't describe the code.
+        "git_dirty": bool(out(*git, "status", "--porcelain", "--untracked-files=no")),
+    }
 
-    Returns the timestamps and tc counters for meta.json (step 3.3).
+
+def screenshots(page_a: Page, page_b: Page, folder: Path) -> None:
+    """Final canvases of both peers; B also as latency heatmap (H key)."""
+    page_a.locator("#board canvas").screenshot(path=folder / "canvas_a.png")
+    page_b.locator("#board canvas").screenshot(path=folder / "canvas_b.png")
+    page_b.keyboard.press("h")
+    # The whole board: the legend is an element next to the canvas.
+    page_b.locator("#board").screenshot(path=folder / "heatmap_b.png")
+
+
+def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path,
+             base_url: str, versions: dict) -> None:
+    """Execute one run and write its folder (02 §4); meta.json comes last.
+
     Netem is cleared and both browsers are closed however the run ends.
     """
     folder.mkdir(parents=True, exist_ok=True)
@@ -297,7 +327,9 @@ def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path, base_url
         netem.clear()
         wait_server_empty(base_url)
         t["launch"] = now_ms()
-        browsers = [launch_browser(playwright, ns, cfg.get("headless", True)) for ns in (NS_A, NS_B)]
+        # Appended one by one, so A is closed even if B fails to start.
+        for ns in (NS_A, NS_B):
+            browsers.append(launch_browser(playwright, ns, cfg.get("headless", True)))
         page_a, page_b = (b.new_page() for b in browsers)
         page_a.goto(url)
         page_b.goto(url)
@@ -324,46 +356,100 @@ def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path, base_url
         for page in (page_a, page_b):
             page.evaluate("label => app.snapshotStats(label)", "end")
 
+        dumps = {}
         for name, page in (("a", page_a), ("b", page_b)):
-            dump = page.evaluate("() => app.dumpMetrics()")
-            (folder / f"events_{name}.json").write_text(json.dumps(dump))
+            dumps[name] = page.evaluate("() => app.dumpMetrics()")
+            (folder / f"events_{name}.json").write_text(json.dumps(dumps[name]))
         tc = netem.stats()
-        return {"timestamps": t, "tc": tc}
+        screenshots(page_a, page_b, folder)
+        write_meta(cfg, run, folder, {
+            "timestamps": t, "tc": tc, "channel": dumps["b"]["meta"]["channel"],
+            "versions": {"chrome": browsers[0].version, **versions},
+        })
     finally:
         netem.clear()
         for browser in browsers:
             browser.close()
 
 
-def write_meta(cfg: dict, run: Run, folder: Path, timestamps: dict, dumps: dict) -> None:
-    """meta.json: variant + page options, profile, netem command, seeds,
-    d_base_ms, sweep_loss_pct, Chrome/kernel/iproute2 versions, git commit,
-    timestamps. Written last: its presence marks the run as finished."""
-    raise NotImplementedError("step 3.3")
+def write_meta(cfg: dict, run: Run, folder: Path, measured: dict) -> None:
+    """Describe the run in meta.json. Written last: its presence marks the
+    run as finished (resume skips it).
+
+    Timestamps are epoch ms, the same clock as the events; the workload
+    times come from page A. `tc` holds the per-namespace egress counters
+    (ns_a = A's sending side) since the qdisc was created at run start.
+    """
+    meta = {
+        "variant": run.variant,
+        "channel": measured["channel"],  # as negotiated, read from peer B
+        "profile": run.profile,
+        "netem_args": run.netem_args,
+        "netem_command": run.netem_command(),
+        "netem_seed": run.netem_seed,
+        "rep": run.rep,
+        "d_base_ms": run.d_base_ms,
+        "sweep_loss_pct": run.sweep_loss_pct,
+        "workload_seed": cfg["seed"],
+        "duration_s": cfg["duration_s"],
+        "warmup_s": cfg["warmup_s"],
+        "drain_s": cfg["drain_s"],
+        "started": datetime.fromtimestamp(measured["timestamps"]["launch"] / 1000).isoformat(),
+        "timestamps": measured["timestamps"],
+        "tc": measured["tc"],
+        "versions": measured["versions"],
+    }
+    (folder / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
 
 
 # --- Matrix and manual mode (steps 3.4, 3.5) ---------------------------------
 
 def run_matrix(cfg: dict, runs: list[Run], out: Path, limit: int | None = None) -> None:
-    """Run the matrix (or its first `limit` runs) in one session.
+    """Run every unfinished run (or the first `limit` of them) in one session.
 
-    Step 3.4 adds: skip finished runs (resume), error.txt per failed run.
+    Resume: a run with meta.json is finished and skipped; any other run
+    folder is a leftover of a failed or interrupted run and starts over.
+    A failed run gets error.txt and the campaign goes on; after
+    MAX_FAILS_IN_A_ROW failures in a row it stops (the setup is broken).
     """
+    todo = [run for run in runs if not (run.path(out) / "meta.json").exists()][:limit]
+    print(f"{len(runs) - len(todo)} of {len(runs)} runs already done, {len(todo)} to run -> {out}")
+    if not todo:
+        return
     netns.up()
     # Everything created from here (e.g. runs/ itself) goes back to the user.
     owned = first_missing(out)
+    versions = system_versions()
     server = start_server(SERVER_HOST, SERVER_PORT, out / "server.log")
     base_url = f"http://{SERVER_HOST}:{SERVER_PORT}"
-    todo = runs[:limit]
+    failed: list[Run] = []
+    fails_in_a_row = 0
     try:
         with sync_playwright() as playwright:
             for i, run in enumerate(todo, 1):
+                folder = run.path(out)
                 print(f"[{i}/{len(todo)}] {run.variant} {run.profile} rep{run.rep}", flush=True)
-                run_once(playwright, cfg, run, run.path(out), base_url)
-                chown_to_sudo_user(owned)
+                shutil.rmtree(folder, ignore_errors=True)  # leftovers of an earlier attempt
+                try:
+                    run_once(playwright, cfg, run, folder, base_url, versions)
+                    fails_in_a_row = 0
+                except Exception as error:
+                    failed.append(run)
+                    fails_in_a_row += 1
+                    print(f"  FAILED: {error!r}", flush=True)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / "error.txt").write_text(traceback.format_exc())
+                    if fails_in_a_row >= MAX_FAILS_IN_A_ROW:
+                        print(f"{fails_in_a_row} failures in a row, stopping", flush=True)
+                        break
+                finally:
+                    chown_to_sudo_user(owned)
     finally:
         stop_server(server)
         chown_to_sudo_user(owned)
+    for run in failed:
+        print(f"failed: {run.path(out) / 'error.txt'}")
+    print(f"{len(failed)} failed; rerun with the same --out to retry them")
 
 
 def manual(cfg: dict, profile: str, variant: str) -> None:
