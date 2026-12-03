@@ -17,12 +17,14 @@ export type ServerMessage =
   | { type: 'clear' }
   | { type: 'profiles'; names: string[]; current: string }
   | { type: 'profile_changed'; name: string }
+  | { type: 'set_variant'; name: string }
 
 /** Messages a client sends to the server. */
 type ClientMessage =
   | { type: 'signal'; data: SignalData }
   | { type: 'clear' }
   | { type: 'set_profile'; name: string }
+  | { type: 'set_variant'; name: string }
 
 export interface SignalingHandlers {
   /** Waiting for a partner (first peer, or after `peer_left`). */
@@ -40,6 +42,8 @@ export interface SignalingHandlers {
   onProfiles(names: string[], current: string): void
   /** The server switched netem (after either peer's request). */
   onProfileChanged(name: string): void
+  /** Either peer asked to switch the variant (both peers get it). */
+  onSetVariant(name: string): void
 }
 
 /** Delay before reconnecting after `full` or a lost connection. */
@@ -93,6 +97,11 @@ export class Signaling {
     this.send({ type: 'clear' })
   }
 
+  /** Switch both peers to another variant (forwarded by the server). */
+  sendSetVariant(name: string): void {
+    this.send({ type: 'set_variant', name })
+  }
+
   /** Ask the server to switch the netem profile (manual mode). */
   sendSetProfile(name: string): void {
     this.send({ type: 'set_profile', name })
@@ -117,6 +126,8 @@ export class Signaling {
         return h.onProfiles(msg.names, msg.current)
       case 'profile_changed':
         return h.onProfileChanged(msg.name)
+      case 'set_variant':
+        return h.onSetVariant(msg.name)
     }
   }
 

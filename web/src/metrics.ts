@@ -88,7 +88,7 @@ export interface MetricsDump {
 }
 
 export class Metrics {
-  private readonly requestedVariant: string
+  private requestedVariant: string
   private variant: string
   private channel: ChannelInfo | null = null
   private sends: SendEvent[] = []
@@ -104,6 +104,11 @@ export class Metrics {
   constructor(requestedVariant: string) {
     this.requestedVariant = requestedVariant
     this.variant = requestedVariant
+  }
+
+  /** After a live variant switch: the variant this page now asks for. */
+  setRequestedVariant(variant: string): void {
+    this.requestedVariant = variant
   }
 
   /** The channel actually running: the variant is its label (set by the offerer). */

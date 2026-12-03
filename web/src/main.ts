@@ -5,12 +5,12 @@ import { Hud } from './hud'
 import { Metrics, now, type MetricsDump } from './metrics'
 import { Peer } from './peer'
 import { Signaling, signalingUrl } from './signaling'
-import { createTransport, parseVariant, type Transport } from './transport'
+import { createTransport, parseVariant, VARIANTS, type Transport } from './transport'
 import { Whiteboard } from './whiteboard'
 import { generateScript, runWorkload, type WorkloadTiming } from './workload'
 
 const params = new URLSearchParams(location.search)
-const variant = parseVariant(params.get('variant'))
+let variant = parseVariant(params.get('variant'))
 const auto = params.get('auto') === '1'
 
 const metrics = new Metrics(variant)
@@ -57,12 +57,14 @@ app.innerHTML = '<header id="bar"></header><div id="board"></div>'
 
 const hud = new Hud(app.querySelector<HTMLElement>('#bar')!, {
   variant,
+  variants: VARIANTS,
   showControls: !auto,
   onClearLocal: clearBoard,
   // The server echoes `clear` to both peers, this one included.
   onClearAll: () => signaling.sendClear(),
   onToggleView: toggleView,
   onSelectProfile: (name) => signaling.sendSetProfile(name),
+  onSelectVariant: (name) => signaling.sendSetVariant(name),
 })
 
 function toggleView(): void {
@@ -99,8 +101,40 @@ const board = new Whiteboard(app.querySelector<HTMLDivElement>('#board')!, {
   },
 })
 
+/** Set by a live variant switch; the board is cleared when the new channel opens. */
+let switching = false
+
+/**
+ * Live variant switch (N8), on both peers via the signaling server. The
+ * URL is updated so a reload or the next pairing keeps the variant. The
+ * board and counters are cleared once the new channel is open, so they
+ * only ever describe one variant (and nothing from the changeover).
+ */
+function switchVariant(name: string): void {
+  let next
+  try {
+    next = parseVariant(name)
+  } catch (err) {
+    console.error('set_variant ignored:', err)
+    return
+  }
+  if (next === variant) return
+  variant = next
+  params.set('variant', next)
+  history.replaceState(null, '', `?${params}`)
+  metrics.setRequestedVariant(next)
+  hud.setRequestedVariant(next)
+  switching = transport !== null // without a channel, the next pairing uses it
+  if (switching) setStatus(`switching to ${next}`)
+  peer.setVariant(next)
+}
+
 const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
   onOpen(dc) {
+    if (switching) {
+      switching = false
+      clearBoard()
+    }
     // The offerer named the channel after its variant; that one is running.
     hud.setVariant(dc.label)
     metrics.setChannel(dc)
@@ -115,6 +149,7 @@ const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
   },
   onClose() {
     transport = null
+    switching = false
     metrics.stopSampling()
     hud.setVariant(null)
     setStatus('connection closed')
@@ -137,4 +172,5 @@ const signaling = new Signaling(signalingUrl(), {
   onClear: clearBoard,
   onProfiles: (names, current) => hud.setProfiles(names, current),
   onProfileChanged: (name) => hud.setProfile(name),
+  onSetVariant: switchVariant,
 })

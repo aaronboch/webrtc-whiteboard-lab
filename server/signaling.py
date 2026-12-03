@@ -19,11 +19,13 @@ Messages (JSON over the WebSocket):
                                             netem profiles to choose from
         {"type": "profile_changed", "name": s}
                                             netem switched (to both peers)
+        {"type": "set_variant", "name": s}  switch the DataChannel variant live
 
     client -> server
         {"type": "signal", "data": {...}}   offer/answer/ICE, sent to the partner
         {"type": "clear"}                   sent to both peers
         {"type": "set_profile", "name": s}  switch netem live (manual mode only)
+        {"type": "set_variant", "name": s}  sent to both peers (the pages check it)
 
 Manual mode (--profiles, started as root by `orchestrator.py --manual`): the
 server applies netem itself on `set_profile`. Without --profiles (measurements,
@@ -139,6 +141,11 @@ async def handle_message(app: web.Application, ws: web.WebSocketResponse, msg: d
     elif kind == "clear":
         for peer in peers:
             await send(peer, {"type": "clear"})
+    elif kind == "set_variant":
+        # Through the server, not the DataChannel: it can't be lost, and
+        # both peers see concurrent requests in the same order.
+        for peer in peers:
+            await send(peer, {"type": "set_variant", "name": msg.get("name")})
     elif kind == "set_profile":
         await set_profile(app, msg.get("name"))
     else:

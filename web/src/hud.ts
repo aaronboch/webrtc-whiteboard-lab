@@ -5,6 +5,8 @@
 
 export interface HudOptions {
   variant: string
+  /** All variants; clicking the badge offers them (only with showControls). */
+  variants: string[]
   /** False in automated runs (?auto=1): no buttons, HUD only. */
   showControls: boolean
   /** Clear only this peer's canvas and counters. */
@@ -15,11 +17,15 @@ export interface HudOptions {
   onToggleView(): void
   /** Ask for another netem profile; the HUD changes on the server's answer. */
   onSelectProfile(name: string): void
+  /** Switch both peers to another variant (clears both boards). */
+  onSelectVariant(name: string): void
 }
 
 export class Hud {
-  private readonly requested: string
-  private readonly variantEl: HTMLElement
+  private requested: string
+  private active: string | null = null
+  private readonly variantEl: HTMLButtonElement
+  private readonly variantMenu: HTMLElement
   private readonly mismatchEl: HTMLElement
   private readonly stateEl: HTMLElement
   private readonly countsEl: HTMLElement
@@ -30,7 +36,10 @@ export class Hud {
   constructor(container: HTMLElement, options: HudOptions) {
     container.innerHTML = `
       <div class="hud">
-        <span class="variant"></span>
+        <span class="variant-picker">
+          <button type="button" class="variant badge"></button>
+          <div class="variant-menu" hidden></div>
+        </span>
         <span class="mismatch"></span>
         <span class="state"></span>
         <span class="counts"></span>
@@ -44,7 +53,9 @@ export class Hud {
         <button data-action="view" title="Toggle the latency heatmap (key H)">Heatmap (H)</button>
       </div>`
     this.requested = options.variant
-    this.variantEl = container.querySelector('.variant')!
+    this.variantEl = container.querySelector<HTMLButtonElement>('.variant')!
+    this.variantMenu = container.querySelector<HTMLElement>('.variant-menu')!
+    this.setupVariantMenu(options)
     this.mismatchEl = container.querySelector('.mismatch')!
     this.stateEl = container.querySelector('.state')!
     this.countsEl = container.querySelector('.counts')!
@@ -76,16 +87,59 @@ export class Hud {
    * differs from what this page asked for (the offerer's variant wins).
    */
   setVariant(active: string | null): void {
+    this.active = active
     const shown = active ?? this.requested
     this.variantEl.textContent = shown
     this.variantEl.dataset.variant = shown
     this.variantEl.classList.toggle('pending', active === null)
-    this.variantEl.title = active === null
+    this.variantEl.title = (active === null
       ? 'requested variant; not connected yet'
-      : 'variant of the open DataChannel'
+      : 'variant of the open DataChannel')
+      + (this.variantEl.disabled ? '' : ' (click to switch)')
     const mismatch = active !== null && active !== this.requested
     this.mismatchEl.textContent = mismatch ? `page asked for ${this.requested}` : ''
     this.mismatchEl.hidden = !mismatch
+  }
+
+  /** After a live switch request: the variant this page now asks for. */
+  setRequestedVariant(variant: string): void {
+    this.requested = variant
+    this.setVariant(this.active)
+  }
+
+  /**
+   * The badge opens a menu of all variants, each in its badge color.
+   * Automated runs (no controls) get a plain, disabled badge.
+   */
+  private setupVariantMenu(options: HudOptions): void {
+    const badge = this.variantEl
+    const menu = this.variantMenu
+    badge.disabled = !options.showControls
+    for (const name of options.variants) {
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'badge'
+      item.textContent = name
+      item.dataset.variant = name
+      item.addEventListener('click', () => {
+        menu.hidden = true
+        if (name !== this.active) options.onSelectVariant(name)
+      })
+      menu.append(item)
+    }
+    badge.addEventListener('click', () => {
+      menu.hidden = !menu.hidden
+      for (const item of menu.querySelectorAll<HTMLElement>('.badge')) {
+        item.classList.toggle('current', item.dataset.variant === this.active)
+      }
+    })
+    // Close on a click elsewhere or Escape.
+    document.addEventListener('click', (event) => {
+      if (!badge.parentElement!.contains(event.target as Node)) menu.hidden = true
+    })
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') menu.hidden = true
+    })
   }
 
   /** Manual mode: fill and show the profile dropdown. */

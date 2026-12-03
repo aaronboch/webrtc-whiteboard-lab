@@ -30,6 +30,9 @@ export const CHANNEL_OPTIONS: Record<Variant, RTCDataChannelInit> = {
   v2: { ordered: true },
 }
 
+/** All variants, for the variant menu. */
+export const VARIANTS = Object.keys(CHANNEL_OPTIONS) as Variant[]
+
 export interface Transport {
   send(op: Op): void
   /** `tRecv`: arrival time, taken first thing in onmessage (same as the metrics). */

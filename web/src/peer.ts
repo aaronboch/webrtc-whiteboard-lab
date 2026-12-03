@@ -14,12 +14,15 @@ export interface PeerEvents {
 }
 
 export class Peer {
-  private readonly variant: Variant
+  private variant: Variant
+  private offerer = false
   private readonly sendSignal: (data: SignalData) => void
   private readonly events: PeerEvents
 
   private pc: RTCPeerConnection | null = null
   private dc: RTCDataChannel | null = null
+  /** Channels replaced by setVariant(), closed once the newest one is open. */
+  private retiring: RTCDataChannel[] = []
   /** Signaling steps run one after another, in arrival order. */
   private queue: Promise<void> = Promise.resolve()
 
@@ -43,6 +46,7 @@ export class Peer {
     // No STUN/TURN: both peers sit on the same emulated network.
     const pc = new RTCPeerConnection()
     this.pc = pc
+    this.offerer = offer
 
     pc.onicecandidate = (event) => {
       // A null candidate only marks the end of gathering.
@@ -60,7 +64,23 @@ export class Peer {
         this.sendSignal({ sdp: pc.localDescription!.toJSON() })
       })
     } else {
+      // Also receives the replacement channels of setVariant().
       pc.ondatachannel = (event) => this.setupChannel(event.channel)
+    }
+  }
+
+  /**
+   * Switch to another variant (N8). The offerer opens a new DataChannel
+   * with the variant's options on the running connection; that needs no
+   * new offer/answer. The answerer receives it via ondatachannel. Both
+   * sides close the old channel once the new one is open (onOpen fires
+   * again). Without a connection, only the next start() uses the variant.
+   */
+  setVariant(variant: Variant): void {
+    if (variant === this.variant) return
+    this.variant = variant
+    if (this.offerer && this.pc) {
+      this.setupChannel(this.pc.createDataChannel(variant, CHANNEL_OPTIONS[variant]))
     }
   }
 
@@ -102,6 +122,7 @@ export class Peer {
     if (!pc) return
     this.pc = null
     this.dc = null
+    this.retiring = [] // closed with the connection
     this.queue = Promise.resolve() // leftover steps fail harmlessly on the old pc
     dc?.close()
     pc.close()
@@ -109,10 +130,15 @@ export class Peer {
   }
 
   private setupChannel(dc: RTCDataChannel): void {
+    if (this.dc) this.retiring.push(this.dc)
     this.dc = dc
     // Ignore events of a channel that has already been replaced.
     dc.onopen = () => {
-      if (this.dc === dc) this.events.onOpen(dc)
+      if (this.dc !== dc) return
+      // Replaced channels (also several after quick switches); their
+      // onclose is ignored, so the connection stays up.
+      for (const old of this.retiring.splice(0)) old.close()
+      this.events.onOpen(dc)
     }
     dc.onclose = () => {
       if (this.dc === dc) this.close()

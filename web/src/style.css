@@ -27,18 +27,21 @@ body {
   gap: 16px;
 }
 
-/* Variant badge: one color per variant, always visible. */
-.hud .variant {
+/* Variant badge: one color per variant, always visible. Also used for
+   the entries of the variant menu. */
+.badge {
+  font: inherit;
   font-weight: 700;
   padding: 1px 8px;
+  border: 0;
   border-radius: 4px;
   color: #fff;
   background: #555;
 }
-.hud .variant[data-variant='v1'] {
+.badge[data-variant='v1'] {
   background: #e07b00;
 }
-.hud .variant[data-variant='v2'] {
+.badge[data-variant='v2'] {
   background: #1f6fb4;
 }
 /* Not connected yet: requested variant, outlined instead of filled. */
@@ -46,6 +49,45 @@ body {
   color: #555;
   background: transparent;
   box-shadow: inset 0 0 0 1px #999;
+}
+button.badge:not(:disabled) {
+  cursor: pointer;
+}
+.hud .variant:not(:disabled)::after {
+  content: ' ▾';
+  font-size: 0.8em;
+}
+
+/* Menu below the badge: one entry per variant, the active one ringed. */
+.variant-picker {
+  position: relative;
+}
+.variant-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: #fff;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+.variant-menu[hidden] {
+  display: none;
+}
+.variant-menu .badge {
+  min-width: 4em;
+  text-align: left;
+}
+.variant-menu .badge:hover {
+  filter: brightness(1.15);
+}
+.variant-menu .badge.current {
+  outline: 2px solid #333;
+  outline-offset: 1px;
 }
 
 .hud .mismatch {
