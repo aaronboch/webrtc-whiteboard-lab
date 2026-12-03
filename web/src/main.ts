@@ -5,6 +5,7 @@ import { Hud } from './hud'
 import { Metrics, now, type MetricsDump } from './metrics'
 import { Peer } from './peer'
 import { Signaling, signalingUrl } from './signaling'
+import { PacketStrip } from './strip'
 import { createTransport, parseVariant, VARIANTS, type Transport } from './transport'
 import { Whiteboard } from './whiteboard'
 import { generateScript, runWorkload, type WorkloadTiming } from './workload'
@@ -12,6 +13,10 @@ import { generateScript, runWorkload, type WorkloadTiming } from './workload'
 const params = new URLSearchParams(location.search)
 let variant = parseVariant(params.get('variant'))
 const auto = params.get('auto') === '1'
+// Packet strip (N1) and gap lines (N3): on unless turned off, e.g. ?strip=0
+// for automated runs (screenshots); keys P and G toggle them live.
+const showStrip = params.get('strip') !== '0'
+const showGaps = params.get('gaps') !== '0'
 
 const metrics = new Metrics(variant)
 
@@ -54,6 +59,9 @@ window.app = {
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = '<header id="bar"></header><div id="board"></div>'
+const strip = new PacketStrip()
+strip.visible = showStrip
+app.querySelector('#bar')!.after(strip.element)
 
 const hud = new Hud(app.querySelector<HTMLElement>('#bar')!, {
   variant,
@@ -63,6 +71,8 @@ const hud = new Hud(app.querySelector<HTMLElement>('#bar')!, {
   // The server echoes `clear` to both peers, this one included.
   onClearAll: () => signaling.sendClear(),
   onToggleView: toggleView,
+  onToggleStrip: toggleStrip,
+  onToggleGaps: toggleGaps,
   onSelectProfile: (name) => signaling.sendSetProfile(name),
   onSelectVariant: (name) => signaling.sendSetVariant(name),
 })
@@ -72,8 +82,21 @@ function toggleView(): void {
   hud.setHeatmap(board.view === 'heatmap')
 }
 
+function toggleStrip(): void {
+  strip.visible = !strip.visible
+  hud.setStrip(strip.visible)
+}
+
+function toggleGaps(): void {
+  board.showGaps = !board.showGaps
+  hud.setGaps(board.showGaps)
+}
+
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'h' || event.key === 'H') toggleView()
+  const key = event.key.toLowerCase()
+  if (key === 'h') toggleView()
+  else if (key === 'p') toggleStrip()
+  else if (key === 'g') toggleGaps()
 })
 const setStatus = (text: string) => hud.setState(text)
 
@@ -81,6 +104,7 @@ const updateCounts = () => hud.setCounts(metrics.sentCount, metrics.receivedCoun
 
 function clearBoard(): void {
   board.clear()
+  strip.reset()
   metrics.reset()
   updateCounts()
 }
@@ -94,6 +118,7 @@ const board = new Whiteboard(app.querySelector<HTMLDivElement>('#board')!, {
   color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
   width: 3,
   mouseInput: !auto,
+  showGaps,
   onDraw(segment) {
     if (!transport) return // not connected: drawn locally only
     transport.send({ ...segment, seq: seq++, tSend: now() })
@@ -129,11 +154,20 @@ function switchVariant(name: string): void {
   peer.setVariant(next)
 }
 
+hud.setStrip(showStrip)
+hud.setGaps(showGaps)
+
 const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
   onOpen(dc) {
     if (switching) {
       switching = false
       clearBoard()
+    } else {
+      // A new connection may be a new partner, whose seq starts at 0 again.
+      board.forgetRemote()
+      strip.reset()
+      metrics.forgetReceived()
+      updateCounts()
     }
     // The offerer named the channel after its variant; that one is running.
     hud.setVariant(dc.label)
@@ -142,6 +176,7 @@ const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
     transport = createTransport(dc, metrics)
     transport.onOp((op, tRecv) => {
       board.addRemote(op, tRecv - op.tSend)
+      strip.add(op.seq, tRecv - op.tSend)
       updateCounts()
     })
     setStatus('channel open')

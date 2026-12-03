@@ -108,6 +108,31 @@ button.badge:not(:disabled) {
   display: none;
 }
 
+/* Packet strip (N1) between the bar and the board. */
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 6px;
+  font-size: 12px;
+  color: #444;
+}
+.strip[hidden] {
+  display: none;
+}
+.strip-caption {
+  flex: none;
+  min-width: 17em;
+  font-variant-numeric: tabular-nums;
+}
+.strip canvas {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #aaa;
+}
+
 /* Takes the remaining space; the canvas is centered and scaled inside. */
 #board {
   position: relative; /* anchor for the legend */

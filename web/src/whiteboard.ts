@@ -4,6 +4,9 @@
 // size. It knows nothing about the network: local strokes go out through
 // the onDraw callback, received ops come in through addRemote().
 // Two views: true color, or a latency heatmap of the received segments.
+// Gaps (N3): a missing op between two received ops of the same stroke is
+// drawn as a thin dashed line (exact for one missing op, a straight
+// approximation for several), until the op arrives.
 
 import type { Op } from './transport'
 
@@ -22,6 +25,8 @@ export interface WhiteboardOptions {
   onDraw(segment: Segment): void
   /** False in automated runs (?auto=1): mouse input is ignored. Default true. */
   mouseInput?: boolean
+  /** Draw dashed lines over gaps in received strokes (N3). Default true. */
+  showGaps?: boolean
 }
 
 /** Logical coordinates are rounded to 0.1 px: plenty for drawing, smaller JSON. */
@@ -34,6 +39,7 @@ export const HEAT_MIN_MS = 50
 export const HEAT_MAX_MS = 500
 /** Own strokes have no latency; in the heatmap they are drawn in this grey. */
 const LOCAL_IN_HEATMAP = '#c8c8c8'
+const GAP_COLOR = '#8a8a8a'
 
 /**
  * Latency -> color, green (120°) over yellow to red (0°). Logarithmic between
@@ -53,6 +59,12 @@ interface Entry {
   latency: number | null
 }
 
+/** A run of missing ops between two received ops of the same stroke. */
+interface Gap {
+  before: Op
+  after: Op
+}
+
 export class Whiteboard {
   private readonly container: HTMLElement
   private readonly options: WhiteboardOptions
@@ -62,6 +74,11 @@ export class Whiteboard {
   /** Everything on the board (local and received), for repainting. */
   private readonly entries: Entry[] = []
   private currentView: View = 'color'
+  /** Received ops by seq (first copy) and their seqs in order, for the gaps. */
+  private readonly remote = new Map<number, Op>()
+  private remoteSeqs: number[] = []
+  private gaps: Gap[] = []
+  private gapsShown = true
   private strokeId = 0
   /** Last point of the stroke being drawn; null while the button is up. */
   private last: { x: number; y: number } | null = null
@@ -69,6 +86,7 @@ export class Whiteboard {
   constructor(container: HTMLElement, options: WhiteboardOptions) {
     this.container = container
     this.options = options
+    this.gapsShown = options.showGaps !== false
     this.canvas = document.createElement('canvas')
     this.canvas.style.touchAction = 'none' // no scrolling/zooming while drawing
     container.append(this.canvas)
@@ -94,12 +112,73 @@ export class Whiteboard {
     const entry = { segment: op, latency }
     this.entries.push(entry)
     this.drawEntry(entry)
+    if (!this.remote.has(op.seq)) {
+      this.remote.set(op.seq, op)
+      insertSorted(this.remoteSeqs, op.seq)
+      this.updateGaps()
+    }
   }
 
   /** Remove all segments (local and received). */
   clear(): void {
     this.entries.length = 0
+    this.forgetRemote()
+  }
+
+  /**
+   * Forget which seqs arrived, keeping the drawing: for a new partner,
+   * whose seq starts at 0 again. Its gap lines disappear.
+   */
+  forgetRemote(): void {
+    this.remote.clear()
+    this.remoteSeqs = []
+    this.gaps = []
     this.redraw()
+  }
+
+  get showGaps(): boolean {
+    return this.gapsShown
+  }
+
+  set showGaps(on: boolean) {
+    this.gapsShown = on
+    this.redraw()
+  }
+
+  /**
+   * Recompute the gaps after an op arrived. A new gap (a loss) is just
+   * drawn on top; a gap that closed (a late op) needs a full repaint to
+   * erase its dashed line.
+   */
+  private updateGaps(): void {
+    const seqs = this.remoteSeqs
+    const gaps: Gap[] = []
+    for (let i = 0; i + 1 < seqs.length; i++) {
+      if (seqs[i + 1] === seqs[i] + 1) continue
+      const before = this.remote.get(seqs[i])!
+      const after = this.remote.get(seqs[i + 1])!
+      if (before.strokeId === after.strokeId) gaps.push({ before, after })
+    }
+    const key = (g: Gap) => `${g.before.seq}-${g.after.seq}`
+    const old = new Set(this.gaps.map(key))
+    const current = new Set(gaps.map(key))
+    const closed = [...old].some((k) => !current.has(k))
+    this.gaps = gaps
+    if (closed) this.redraw()
+    else if (this.gapsShown) for (const g of gaps) if (!old.has(key(g))) this.drawGap(g)
+  }
+
+  private drawGap({ before, after }: Gap): void {
+    const ctx = this.ctx
+    ctx.save()
+    ctx.strokeStyle = GAP_COLOR
+    ctx.lineWidth = 1.5
+    ctx.setLineDash([5, 4])
+    ctx.beginPath()
+    ctx.moveTo(before.x1, before.y1)
+    ctx.lineTo(after.x0, after.y0)
+    ctx.stroke()
+    ctx.restore()
   }
 
   get view(): View {
@@ -136,10 +215,11 @@ export class Whiteboard {
     this.redraw()
   }
 
-  /** Repaint every stored segment (after resize or clear). */
+  /** Repaint every stored segment and gap (after resize, clear, closed gap). */
   private redraw(): void {
     this.ctx.clearRect(0, 0, WIDTH, HEIGHT)
     for (const entry of this.entries) this.drawEntry(entry)
+    if (this.gapsShown) for (const gap of this.gaps) this.drawGap(gap)
   }
 
   private drawEntry({ segment, latency }: Entry): void {
@@ -206,6 +286,18 @@ export class Whiteboard {
   private onPointerUp(_event: PointerEvent): void {
     this.last = null
   }
+}
+
+/** Insert into an ascending array (binary search; ops mostly arrive in order). */
+function insertSorted(values: number[], value: number): void {
+  let lo = 0
+  let hi = values.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (values[mid] < value) lo = mid + 1
+    else hi = mid
+  }
+  values.splice(lo, 0, value)
 }
 
 /** Small color bar for the heatmap, shown in the board's corner. */

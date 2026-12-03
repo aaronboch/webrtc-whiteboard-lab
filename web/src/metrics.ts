@@ -172,6 +172,15 @@ export class Metrics {
   }
 
   /** Forget all events (Clear local / Clear all in the live demo). */
+  /**
+   * Forget which seqs arrived, keeping the logs: for a new partner, whose
+   * seq starts at 0 again (otherwise all its ops would count as duplicates
+   * and the HUD count would stand still).
+   */
+  forgetReceived(): void {
+    this.seen.clear()
+  }
+
   reset(): void {
     this.sends = []
     this.recvs = []

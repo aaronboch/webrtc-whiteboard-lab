@@ -11,6 +11,10 @@ netem_seed: 1000        # netem seed of repetition k = netem_seed + k
 duration_s: 15          # workload (drawing) time
 warmup_s: 1             # after netem is applied, before the workload
 drain_s: 3              # after the workload, before the logs are collected
+# Page overlays, both visible in the screenshots unless set to false:
+# packet strip (N1) and dashed lines over gaps in received strokes (N3).
+strip: true
+gaps: true
 repetitions: 2
 
 # Names only; the web app owns the options (web/src/transport.ts).
@@ -27,8 +31,9 @@ profiles:
   bad:     "delay 80ms 30ms distribution normal loss 5%"
 
 # Point N becomes profile `loss<N>` = "<base> loss <N>%". Points equal to a
-# profile above (loss2, loss10) run once.
+# profile above (loss10) run once. 1 % and 2 % are left out: they look like
+# small versions of 5 %; the V1/V2 crossover lies between 15 and 20 %.
 sweep:
   base: "delay 30ms"
-  loss: [0, 1, 2, 5, 10, 15, 20]
+  loss: [0, 5, 10, 15, 20]
   variants: [v1, v2]

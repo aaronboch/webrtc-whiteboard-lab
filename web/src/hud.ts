@@ -15,6 +15,10 @@ export interface HudOptions {
   onClearAll(): void
   /** Toggle true color / latency heatmap (also on the H key). */
   onToggleView(): void
+  /** Show/hide the packet strip (also on the P key). */
+  onToggleStrip(): void
+  /** Show/hide the dashed gap lines (also on the G key). */
+  onToggleGaps(): void
   /** Ask for another netem profile; the HUD changes on the server's answer. */
   onSelectProfile(name: string): void
   /** Switch both peers to another variant (clears both boards). */
@@ -30,6 +34,8 @@ export class Hud {
   private readonly stateEl: HTMLElement
   private readonly countsEl: HTMLElement
   private readonly viewButton: HTMLButtonElement
+  private readonly stripButton: HTMLButtonElement
+  private readonly gapsButton: HTMLButtonElement
   private readonly profileLabel: HTMLElement
   private readonly profileSelect: HTMLSelectElement
 
@@ -51,6 +57,8 @@ export class Hud {
         <button data-action="clear-local">Clear local</button>
         <button data-action="clear-all">Clear all</button>
         <button data-action="view" title="Toggle the latency heatmap (key H)">Heatmap (H)</button>
+        <button data-action="strip" title="Packet strip of the last 200 received ops (key P)">Strip (P)</button>
+        <button data-action="gaps" title="Dashed lines where received strokes miss ops (key G)">Gaps (G)</button>
       </div>`
     this.requested = options.variant
     this.variantEl = container.querySelector<HTMLButtonElement>('.variant')!
@@ -68,6 +76,10 @@ export class Hud {
       .addEventListener('click', () => options.onClearAll())
     this.viewButton = controls.querySelector<HTMLButtonElement>('[data-action="view"]')!
     this.viewButton.addEventListener('click', () => options.onToggleView())
+    this.stripButton = controls.querySelector<HTMLButtonElement>('[data-action="strip"]')!
+    this.stripButton.addEventListener('click', () => options.onToggleStrip())
+    this.gapsButton = controls.querySelector<HTMLButtonElement>('[data-action="gaps"]')!
+    this.gapsButton.addEventListener('click', () => options.onToggleGaps())
     this.profileLabel = controls.querySelector<HTMLElement>('.profile')!
     this.profileSelect = this.profileLabel.querySelector('select')!
     this.profileSelect.addEventListener('change', () => {
@@ -158,6 +170,15 @@ export class Hud {
   /** Show which view is active (pressed look on the heatmap button). */
   setHeatmap(on: boolean): void {
     this.viewButton.classList.toggle('active', on)
+  }
+
+  /** Pressed look while the strip / the gap lines are shown. */
+  setStrip(on: boolean): void {
+    this.stripButton.classList.toggle('active', on)
+  }
+
+  setGaps(on: boolean): void {
+    this.gapsButton.classList.toggle('active', on)
   }
 
   /** Connection state, e.g. "waiting for partner" or "channel open". */

@@ -338,6 +338,16 @@ def screenshots(page_a: Page, page_b: Page, folder: Path) -> None:
     page_b.locator("#board").screenshot(path=folder / "heatmap_b.png")
 
 
+def page_query(cfg: dict, variant: str) -> str:
+    """URL query for a measurement page: auto mode, plus the optional
+    `strip` / `gaps` config keys (packet strip, gap lines; both default on)."""
+    query = f"variant={variant}&auto=1"
+    for key in ("strip", "gaps"):
+        if not cfg.get(key, True):
+            query += f"&{key}=0"
+    return query
+
+
 def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path,
              base_url: str, versions: dict) -> None:
     """Execute one run and write its folder (02 §4); meta.json comes last.
@@ -345,7 +355,7 @@ def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path,
     Netem is cleared and both browsers are closed however the run ends.
     """
     folder.mkdir(parents=True, exist_ok=True)
-    url = f"{base_url}/?variant={run.variant}&auto=1"
+    url = f"{base_url}/?{page_query(cfg, run.variant)}"
     browsers: list[Browser] = []
     t: dict[str, float] = {}
     try:
@@ -420,6 +430,7 @@ def write_meta(cfg: dict, run: Run, folder: Path, measured: dict) -> None:
         "duration_s": cfg["duration_s"],
         "warmup_s": cfg["warmup_s"],
         "drain_s": cfg["drain_s"],
+        "page_query": page_query(cfg, run.variant),
         "started": datetime.fromtimestamp(measured["timestamps"]["launch"] / 1000).isoformat(),
         "timestamps": measured["timestamps"],
         "tc": measured["tc"],
@@ -496,8 +507,11 @@ def manual(cfg: dict, profile: str, variant: str) -> None:
         sys.exit(f"unknown variant {variant!r}; choose from {', '.join(cfg['variants'])}")
     netns.up()
     # The server switches netem itself when a page picks another profile (3.6).
+    # The dropdown offers the named profiles only (the sweep points are for
+    # the automated loss sweep), plus the starting profile if it is one.
+    offered = {**cfg["profiles"], profile: profiles[profile]}
     server = start_server(SERVER_HOST, SERVER_PORT, None,
-                          ("--profiles", json.dumps(profiles), "--profile", profile))
+                          ("--profiles", json.dumps(offered), "--profile", profile))
     base_url = f"http://{SERVER_HOST}:{SERVER_PORT}"
     browsers: list[Browser] = []
     try:
