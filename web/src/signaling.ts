@@ -15,7 +15,7 @@ export type ServerMessage =
   | { type: 'full' }
   | { type: 'signal'; data: SignalData }
   | { type: 'clear' }
-  | { type: 'profiles'; names: string[]; current: string }
+  | { type: 'profiles'; profiles: Record<string, string>; current: string }
   | { type: 'profile_changed'; name: string }
   | { type: 'set_variant'; name: string }
 
@@ -38,8 +38,8 @@ export interface SignalingHandlers {
   /** Connection to the server lost (not after `full`); a retry follows. */
   onDisconnected(): void
   onClear(): void
-  /** Manual mode only: the netem profiles to choose from and the active one. */
-  onProfiles(names: string[], current: string): void
+  /** Manual mode only: the netem profiles (name -> netem args) and the active one. */
+  onProfiles(profiles: Record<string, string>, current: string): void
   /** The server switched netem (after either peer's request). */
   onProfileChanged(name: string): void
   /** Either peer asked to switch the variant (both peers get it). */
@@ -123,7 +123,7 @@ export class Signaling {
       case 'clear':
         return h.onClear()
       case 'profiles':
-        return h.onProfiles(msg.names, msg.current)
+        return h.onProfiles(msg.profiles, msg.current)
       case 'profile_changed':
         return h.onProfileChanged(msg.name)
       case 'set_variant':

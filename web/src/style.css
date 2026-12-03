@@ -165,6 +165,22 @@ button.badge:not(:disabled) {
   background: rgba(255, 255, 255, 0.9);
   box-shadow: 0 0 0 1px #aaa;
 }
+/* Live latency graph (N2) in the board's lower right corner. */
+.graph {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 1px #aaa;
+}
+.graph[hidden] {
+  display: none;
+}
+.graph canvas {
+  display: block;
+}
+
 .legend[hidden] {
   display: none;
 }

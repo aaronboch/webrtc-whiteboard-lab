@@ -14,7 +14,7 @@ Messages (JSON over the WebSocket):
         {"type": "full"}                    already 2 peers; connection closed
         {"type": "signal", "data": {...}}   forwarded from the partner
         {"type": "clear"}                   clear canvas and counters
-        {"type": "profiles", "names": [...], "current": s}
+        {"type": "profiles", "profiles": {name: netem args}, "current": s}
                                             on join, manual mode only: the
                                             netem profiles to choose from
         {"type": "profile_changed", "name": s}
@@ -100,7 +100,7 @@ async def join(app: web.Application, ws: web.WebSocketResponse) -> bool:
     peers.append(ws)
     state = app[NETEM]
     if state is not None:
-        await send(ws, {"type": "profiles", "names": list(state.profiles), "current": state.current})
+        await send(ws, {"type": "profiles", "profiles": state.profiles, "current": state.current})
     if len(peers) == 1:
         await send(ws, {"type": "wait"})
     else:

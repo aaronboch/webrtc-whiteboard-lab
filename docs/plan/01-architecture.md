@@ -120,7 +120,7 @@ A small control bar, shown only when `auto=1` is not set:
 
 Notes:
 
-- `--manual` starts the server with `--profiles <JSON name→args> --profile <start>`; only then does it send the profile list to each joining page (`profiles`) and act on `set_profile`. The dropdown appears only after that list arrives and stays disabled until the server answers (it always does, with the old profile if `tc` failed).
+- `--manual` starts the server with `--profiles <JSON name→args> --profile <start>`; only then does it send the profiles (name → netem args, for the latency graph's base-delay line) to each joining page and act on `set_profile`. The dropdown offers the named profiles plus the sweep's worst case (`loss20`). The dropdown appears only after that list arrives and stays disabled until the server answers (it always does, with the old profile if `tc` failed).
 - Profile switching only works in `--manual` mode. That is when the orchestrator runs the signaling server as root with access to `netem.py`. On the Mac (no netem), the dropdown is hidden.
 - Control messages (profile, clear) use the signaling WebSocket. That keeps them out of the measured DataChannel traffic and independent of the variant. In the VM they still pass through the emulated link, so they arrive with the profile's delay, which is fine.
 - **Variant:** set per page load via `?variant=` or `--variant`. DataChannel options are fixed when the channel is created, so a live switch (N8, click the variant badge) replaces the channel: `{type:'set_variant'}` goes over the signaling WebSocket to both peers, the offerer opens a new channel on the running connection, and both boards clear once it is open.

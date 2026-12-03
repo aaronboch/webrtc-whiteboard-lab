@@ -19,6 +19,8 @@ export interface HudOptions {
   onToggleStrip(): void
   /** Show/hide the dashed gap lines (also on the G key). */
   onToggleGaps(): void
+  /** Show/hide the live latency graph (also on the L key). */
+  onToggleGraph(): void
   /** Ask for another netem profile; the HUD changes on the server's answer. */
   onSelectProfile(name: string): void
   /** Switch both peers to another variant (clears both boards). */
@@ -36,6 +38,7 @@ export class Hud {
   private readonly viewButton: HTMLButtonElement
   private readonly stripButton: HTMLButtonElement
   private readonly gapsButton: HTMLButtonElement
+  private readonly graphButton: HTMLButtonElement
   private readonly profileLabel: HTMLElement
   private readonly profileSelect: HTMLSelectElement
 
@@ -59,6 +62,7 @@ export class Hud {
         <button data-action="view" title="Toggle the latency heatmap (key H)">Heatmap (H)</button>
         <button data-action="strip" title="Packet strip of the last 200 received ops (key P)">Strip (P)</button>
         <button data-action="gaps" title="Dashed lines where received strokes miss ops (key G)">Gaps (G)</button>
+        <button data-action="graph" title="Live latency graph of the last 10 s (key L)">Graph (L)</button>
       </div>`
     this.requested = options.variant
     this.variantEl = container.querySelector<HTMLButtonElement>('.variant')!
@@ -80,6 +84,8 @@ export class Hud {
     this.stripButton.addEventListener('click', () => options.onToggleStrip())
     this.gapsButton = controls.querySelector<HTMLButtonElement>('[data-action="gaps"]')!
     this.gapsButton.addEventListener('click', () => options.onToggleGaps())
+    this.graphButton = controls.querySelector<HTMLButtonElement>('[data-action="graph"]')!
+    this.graphButton.addEventListener('click', () => options.onToggleGraph())
     this.profileLabel = controls.querySelector<HTMLElement>('.profile')!
     this.profileSelect = this.profileLabel.querySelector('select')!
     this.profileSelect.addEventListener('change', () => {
@@ -179,6 +185,10 @@ export class Hud {
 
   setGaps(on: boolean): void {
     this.gapsButton.classList.toggle('active', on)
+  }
+
+  setGraph(on: boolean): void {
+    this.graphButton.classList.toggle('active', on)
   }
 
   /** Connection state, e.g. "waiting for partner" or "channel open". */

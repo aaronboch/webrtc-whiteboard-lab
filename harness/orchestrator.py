@@ -507,9 +507,12 @@ def manual(cfg: dict, profile: str, variant: str) -> None:
         sys.exit(f"unknown variant {variant!r}; choose from {', '.join(cfg['variants'])}")
     netns.up()
     # The server switches netem itself when a page picks another profile (3.6).
-    # The dropdown offers the named profiles only (the sweep points are for
-    # the automated loss sweep), plus the starting profile if it is one.
-    offered = {**cfg["profiles"], profile: profiles[profile]}
+    # The dropdown offers the named profiles, the sweep's worst case (e.g.
+    # loss20, good for demos) and the starting profile; the other sweep
+    # points are for the automated loss sweep only.
+    sweep = sweep_points(cfg)
+    worst = {name: sweep[name][0] for name in sorted(sweep, key=lambda n: sweep[n][1])[-1:]}
+    offered = {**cfg["profiles"], **worst, profile: profiles[profile]}
     server = start_server(SERVER_HOST, SERVER_PORT, None,
                           ("--profiles", json.dumps(offered), "--profile", profile))
     base_url = f"http://{SERVER_HOST}:{SERVER_PORT}"

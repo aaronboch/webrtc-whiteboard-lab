@@ -5,6 +5,7 @@ import { Hud } from './hud'
 import { Metrics, now, type MetricsDump } from './metrics'
 import { Peer } from './peer'
 import { Signaling, signalingUrl } from './signaling'
+import { LatencyGraph, parseDelayMs } from './graph'
 import { PacketStrip } from './strip'
 import { createTransport, parseVariant, VARIANTS, type Transport } from './transport'
 import { Whiteboard } from './whiteboard'
@@ -17,6 +18,9 @@ const auto = params.get('auto') === '1'
 // for automated runs (screenshots); keys P and G toggle them live.
 const showStrip = params.get('strip') !== '0'
 const showGaps = params.get('gaps') !== '0'
+// Latency graph (N2): last 10 s only, so empty in end-of-run screenshots;
+// off in automated runs unless ?graph=1. Key L toggles it.
+const showGraph = auto ? params.get('graph') === '1' : params.get('graph') !== '0'
 
 const metrics = new Metrics(variant)
 
@@ -62,6 +66,11 @@ app.innerHTML = '<header id="bar"></header><div id="board"></div>'
 const strip = new PacketStrip()
 strip.visible = showStrip
 app.querySelector('#bar')!.after(strip.element)
+const graph = new LatencyGraph()
+graph.visible = showGraph
+app.querySelector('#board')!.append(graph.element)
+/** Manual mode: netem args per profile, for the graph's base-delay line. */
+let profileArgs: Record<string, string> = {}
 
 const hud = new Hud(app.querySelector<HTMLElement>('#bar')!, {
   variant,
@@ -73,6 +82,7 @@ const hud = new Hud(app.querySelector<HTMLElement>('#bar')!, {
   onToggleView: toggleView,
   onToggleStrip: toggleStrip,
   onToggleGaps: toggleGaps,
+  onToggleGraph: toggleGraph,
   onSelectProfile: (name) => signaling.sendSetProfile(name),
   onSelectVariant: (name) => signaling.sendSetVariant(name),
 })
@@ -87,6 +97,11 @@ function toggleStrip(): void {
   hud.setStrip(strip.visible)
 }
 
+function toggleGraph(): void {
+  graph.visible = !graph.visible
+  hud.setGraph(graph.visible)
+}
+
 function toggleGaps(): void {
   board.showGaps = !board.showGaps
   hud.setGaps(board.showGaps)
@@ -97,6 +112,7 @@ window.addEventListener('keydown', (event) => {
   if (key === 'h') toggleView()
   else if (key === 'p') toggleStrip()
   else if (key === 'g') toggleGaps()
+  else if (key === 'l') toggleGraph()
 })
 const setStatus = (text: string) => hud.setState(text)
 
@@ -105,6 +121,7 @@ const updateCounts = () => hud.setCounts(metrics.sentCount, metrics.receivedCoun
 function clearBoard(): void {
   board.clear()
   strip.reset()
+  graph.reset()
   metrics.reset()
   updateCounts()
 }
@@ -156,6 +173,7 @@ function switchVariant(name: string): void {
 
 hud.setStrip(showStrip)
 hud.setGaps(showGaps)
+hud.setGraph(showGraph)
 
 const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
   onOpen(dc) {
@@ -166,6 +184,7 @@ const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
       // A new connection may be a new partner, whose seq starts at 0 again.
       board.forgetRemote()
       strip.reset()
+      graph.reset()
       metrics.forgetReceived()
       updateCounts()
     }
@@ -177,6 +196,7 @@ const peer = new Peer(variant, (data) => signaling.sendSignal(data), {
     transport.onOp((op, tRecv) => {
       board.addRemote(op, tRecv - op.tSend)
       strip.add(op.seq, tRecv - op.tSend)
+      graph.add(op.tSend, tRecv - op.tSend)
       updateCounts()
     })
     setStatus('channel open')
@@ -205,7 +225,14 @@ const signaling = new Signaling(signalingUrl(), {
   onFull: () => setStatus('server full (2 peers already connected), retrying'),
   onDisconnected: () => setStatus('signaling server unreachable, retrying'),
   onClear: clearBoard,
-  onProfiles: (names, current) => hud.setProfiles(names, current),
-  onProfileChanged: (name) => hud.setProfile(name),
+  onProfiles(profiles, current) {
+    profileArgs = profiles
+    hud.setProfiles(Object.keys(profiles), current)
+    graph.setBaseDelay(parseDelayMs(profiles[current] ?? ''))
+  },
+  onProfileChanged(name) {
+    hud.setProfile(name)
+    graph.setBaseDelay(parseDelayMs(profileArgs[name] ?? ''))
+  },
   onSetVariant: switchVariant,
 })
