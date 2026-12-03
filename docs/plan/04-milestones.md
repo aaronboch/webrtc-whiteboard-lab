@@ -98,6 +98,34 @@ Options as described in `03-v3-reliability-options.md`. The order below reuses c
 
 ---
 
+## Calendar (planning paper sent to the professor with status report 3, 2026-12-04)
+
+Presentation and submission in the last lecture week, starting 2027-01-18. Off: 24–26 Dec, 31 Dec / 1 Jan.
+
+**Basis (commit history):** Phases 0–3 took about 6 work days over 4 calendar weeks; one coding phase took 1–2 days. Available until 17 Jan: about 12 days at the usual 2 days/week (minimum 1/week → about 6).
+
+| Work | Days |
+|---|---|
+| Phase 4: analysis script, plots, the two quick-1 anomalies, full V1/V2 campaign | 1.5–2 |
+| V3, one approach (own design, slower than the AI-heavy phases) | 2–3 |
+| V3 measurement and tuning | 1 |
+| *optional second V3 approach* | *1.5–2* |
+| Final campaign (overnight) + checks | 0.5 |
+| Report, 10–15 pages German | 3–4 |
+| Slides, demo | 1–1.5 |
+| **Total** | **~9–12 without / ~11–14 with the second approach** |
+
+The second V3 approach is the first thing to drop. The biggest risk is the writing, so the setup and methodology chapters start in parallel in mid-December.
+
+| Dates | What |
+|---|---|
+| 04.12.–13.12. | Phase 4: analysis script, open anomalies, full V1/V2 campaign; choose the V3 approach |
+| 14.12.–23.12. | Phase 5: implement and test V3; start the report (setup, methodology) |
+| 27.12.–03.01. | Measure and tune V3; optional second approach |
+| 04.01.–10.01. | Phase 6: final campaign of all variants; results/discussion chapters |
+| 11.01.–17.01. | Finish the report, slides, live demo; buffer |
+| from 18.01. | Submission and presentation |
+
 ## Campaign runtime estimate
 
 - One run takes about 50 s: ~5 s browser start + signaling, 3 s warm-up, 30 s drawing, 10 s drain, ~2 s collection.
