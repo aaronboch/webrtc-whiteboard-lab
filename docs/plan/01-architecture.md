@@ -228,7 +228,7 @@ Profiles are plain netem argument strings, so they can be copied into the report
 | reorder | `delay 30ms reorder 25% 50%` | Reordering |
 | bad | `delay 80ms 30ms distribution normal loss 5%` | Combined "difficult network" |
 
-In addition, a **loss sweep** (loss ∈ {0, 1, 2, 5, 10, 15, 20}% at `delay 30ms`) is generated from the `sweep:` config key for line plots. It is not a profile itself.
+In addition, a **loss sweep** (loss ∈ {0, 5, 10, 15, 20}% at `delay 30ms`; 1 % and 2 % were dropped on 2026-12-03 because they only look like small versions of 5 %, while the V1/V2 crossover lies between 15 and 20 %) is generated from the `sweep:` config key for line plots. It is not a profile itself.
 
 Notes:
 
@@ -262,7 +262,7 @@ profiles:
 
 sweep:
   base: "delay 30ms"
-  loss: [0, 1, 2, 5, 10, 15, 20]
+  loss: [0, 5, 10, 15, 20]
   variants: [v1, v2]   # later also v3-hybrid; only the interesting ones (runtime)
 ```
 
