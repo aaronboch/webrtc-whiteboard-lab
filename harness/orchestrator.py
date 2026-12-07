@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import contextlib
 import json
 import os
 import platform
@@ -25,11 +26,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-import yaml
-from playwright.sync_api import Browser, Page, Playwright, sync_playwright
-
 import netem
 import netns
+import yaml
+from playwright.sync_api import Browser, Page, Playwright, sync_playwright
 
 REPO = Path(__file__).resolve().parent.parent
 WRAPPER = Path(__file__).with_name("chrome-ns.sh")
@@ -288,7 +288,8 @@ def launch_browser(playwright: Playwright, ns: str, headless: bool) -> Browser:
 
     Headed (manual mode) runs natively on Wayland.
     """
-    env = {**os.environ, "NETNS": ns}  # replaces the env, so keep the rest
+    # The type Playwright declares for env; it replaces the env, so keep the rest.
+    env: dict[str, str | float | bool] = {**os.environ, "NETNS": ns}
     args = list(CHROME_FLAGS)
     if not headless:
         env |= wayland_env()
@@ -474,7 +475,9 @@ def run_matrix(cfg: dict, runs: list[Run], out: Path, limit: int | None = None) 
                 try:
                     run_once(playwright, cfg, run, folder, base_url, versions)
                     fails_in_a_row = 0
-                except Exception as error:
+                # Deliberately everything: whatever breaks one run goes to
+                # error.txt and the campaign goes on (Ctrl+C is not an Exception).
+                except Exception as error:  # noqa: BLE001
                     failed.append(run)
                     fails_in_a_row += 1
                     print(f"  FAILED: {error!r}", flush=True)
@@ -541,10 +544,13 @@ def manual(cfg: dict, profile: str, variant: str) -> None:
             finally:
                 netem.clear()
                 for browser in browsers:
-                    try:
+                    # Ctrl+C reaches the whole process group, so Chrome and
+                    # Playwright's driver may already be gone. Then close()
+                    # raises a plain Exception ("Connection closed while
+                    # reading from the driver"), not a PlaywrightError
+                    # (tested: 2 of 3 simulated Ctrl+C), so catch everything.
+                    with contextlib.suppress(Exception):
                         browser.close()
-                    except Exception:
-                        pass  # Ctrl+C may have reached Chrome first
     except KeyboardInterrupt:
         print("\nnetem cleared, browsers closed")
     finally:

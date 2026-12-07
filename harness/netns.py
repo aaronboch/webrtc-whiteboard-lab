@@ -38,7 +38,7 @@ def ip(*args: str) -> None:
 def link_exists(dev: str, ns: str | None = None) -> bool:
     netns = ["-n", ns] if ns else []
     result = subprocess.run(
-        ["ip", *netns, "link", "show", "dev", dev], capture_output=True
+        ["ip", *netns, "link", "show", "dev", dev], check=False, capture_output=True
     )
     return result.returncode == 0
 
@@ -98,7 +98,7 @@ def dev_info(dev: str, ns: str | None = None) -> dict | None:
     netns = ["-n", ns] if ns else []
     result = subprocess.run(
         ["ip", "-j", *netns, "addr", "show", "dev", dev],
-        capture_output=True, text=True,
+        check=False, capture_output=True, text=True,
     )
     if result.returncode != 0 or not result.stdout.strip():
         return None
@@ -135,7 +135,7 @@ def qdisc_desc(ns: str) -> str:
     """The netem settings on the namespace's eth0, or 'none'."""
     result = subprocess.run(
         ["tc", "-n", ns, "qdisc", "show", "dev", "eth0", "root"],
-        capture_output=True, text=True,
+        check=False, capture_output=True, text=True,
     )
     line = result.stdout.strip()
     # e.g. "qdisc netem 8001: root refcnt 2 limit 1000 delay 30ms loss 10%"
@@ -148,7 +148,7 @@ def qdisc_desc(ns: str) -> str:
 def has_default_route(ns: str) -> bool:
     result = subprocess.run(
         ["ip", "-j", "-n", ns, "route", "show", "default"],
-        capture_output=True, text=True,
+        check=False, capture_output=True, text=True,
     )
     routes = json.loads(result.stdout or "[]")
     return any(r.get("gateway") == GATEWAY for r in routes)

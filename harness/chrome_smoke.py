@@ -9,9 +9,8 @@ import os
 import sys
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
-
 from netns import PEERS
+from playwright.sync_api import sync_playwright
 
 WRAPPER = Path(__file__).with_name("chrome-ns.sh")
 

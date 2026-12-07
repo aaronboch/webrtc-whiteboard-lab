@@ -43,6 +43,7 @@ Usage:
 import argparse
 import asyncio
 import json
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,7 +55,8 @@ WEB_DIST = REPO / "web" / "dist"
 MAX_PEERS = 2
 
 sys.path.insert(0, str(REPO / "harness"))
-import netem  # noqa: E402  (only used in manual mode, as root)
+# Only used in manual mode (live profile switching), where the server runs as root.
+import netem
 
 # Connected peers in join order (at most MAX_PEERS).
 PEERS = web.AppKey("peers", list[web.WebSocketResponse])
@@ -73,7 +75,7 @@ class Netem:
     current: str
 
 
-NETEM = web.AppKey("netem", Netem | None)  # None = live switching off
+NETEM = web.AppKey[Netem | None]("netem")  # None = live switching off
 
 
 async def send(ws: web.WebSocketResponse, msg: dict) -> None:
@@ -170,7 +172,8 @@ async def set_profile(app: web.Application, name: object) -> None:
             await asyncio.to_thread(netem.apply, args)
             state.current = name
             print(f"profile {name} ({args or 'netem without args'})", flush=True)
-        except Exception as error:  # keep serving with the old profile
+        # tc failed or is missing (no root): keep serving with the old profile
+        except (subprocess.CalledProcessError, OSError) as error:
             print(f"set_profile {name!r} failed: {error}", flush=True)
     # Always answer: the dropdown stays disabled until it hears the outcome.
     for peer in app[PEERS]:

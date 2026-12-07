@@ -9,6 +9,11 @@ overhead and packets per direction. summary.csv: mean and 95 % CI over the
 repetitions of each (variant, profile). Sanity checks are printed at the end.
 """
 
+# pandas' type stubs type df["col"] as Series | DataFrame, itertuples() rows as
+# plain tuples and groupby keys as Hashable, so every Series operation would be
+# flagged. These are false positives; the checks stay on everywhere else.
+# pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportCallIssue=false, reportGeneralTypeIssues=false
+
 import argparse
 import json
 import re

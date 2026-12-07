@@ -6,6 +6,11 @@ Writes PDF (vector, for the report) and PNG into runs/<campaign>/figures/.
 Labels are German, like the report. Variant colors match the HUD badges.
 """
 
+# pandas' type stubs type df["col"] as Series | DataFrame, itertuples() rows as
+# plain tuples and groupby keys as Hashable, so every Series operation would be
+# flagged. These are false positives; the checks stay on everywhere else.
+# pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportCallIssue=false, reportGeneralTypeIssues=false
+
 import argparse
 import shutil
 import sys
@@ -14,12 +19,11 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")  # files only, no window
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-from matplotlib.ticker import FuncFormatter  # noqa: E402
-
-import analyze  # noqa: E402
+import analyze
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.ticker import FuncFormatter
 
 # Same colors as the variant badges in the app (web/src/style.css).
 COLORS = {"v1": "#e07b00", "v2": "#1f6fb4"}
