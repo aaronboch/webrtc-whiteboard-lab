@@ -330,9 +330,13 @@ def system_versions() -> dict:
 
 
 def screenshots(page_a: Page, page_b: Page, folder: Path) -> None:
-    """Final canvases of both peers; B also as latency heatmap (H key)."""
-    page_a.locator("#board canvas").screenshot(path=folder / "canvas_a.png")
-    page_b.locator("#board canvas").screenshot(path=folder / "canvas_b.png")
+    """Final canvases of both peers; B also as latency heatmap (H key).
+
+    `#board > canvas` is the whiteboard itself; the latency graph has its
+    own canvas inside #board too (a plain `#board canvas` matches both).
+    """
+    page_a.locator("#board > canvas").screenshot(path=folder / "canvas_a.png")
+    page_b.locator("#board > canvas").screenshot(path=folder / "canvas_b.png")
     page_b.keyboard.press("h")
     # The whole board: the legend is an element next to the canvas.
     page_b.locator("#board").screenshot(path=folder / "heatmap_b.png")
