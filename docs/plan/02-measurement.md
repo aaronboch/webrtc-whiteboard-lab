@@ -123,6 +123,8 @@ Use 5 repetitions per cell (10 for the final key comparisons if time allows), an
 - The V3 comparison: all implemented options side by side on the same axes.
 - The ground-truth overlay figure (see §7).
 
+Implemented in `analysis/plots.py` (2026-12-07), German labels, variant colors as in the HUD badges, PDF + PNG in `runs/<campaign>/figures/`: `uebersicht_profile` (mean lateness + `C_final` per profile), `verlustreihe` (`R_150`, mean lateness, `C_final` vs loss), `latenz_cdf` (share of *all* sent ops arrived within x ms, so loss shows as a plateau), `latenz_zeitverlauf` (rep 0 of `loss10`, `burst`, `jitter`), `overhead` (wire bytes per payload byte, B→A acknowledgements per op). The ground truth is the receiver's `heatmap_b.png` screenshot (received segments in latency colors, missing ones as dashed lines), copied as `heatmap_<profile>_<variant>.png`; the event logs have no coordinates to redraw it. CI bars are clipped at the metric's possible range (0 ms, 100 %).
+
 ## 7. Visualization in the whiteboard: core (kept minimal)
 
 - **Canvas** with two modes, toggled by the control bar or the `H` key:

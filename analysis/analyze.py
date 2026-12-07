@@ -144,6 +144,17 @@ def campaign_metrics(campaign: Path) -> tuple[pd.DataFrame, list[Path]]:
     return pd.DataFrame(rows), failed
 
 
+def campaign_ops(campaign: Path) -> pd.DataFrame:
+    """The per-op tables of all finished runs, with run columns (for plots)."""
+    tables = []
+    for folder in sorted(p.parent for p in campaign.glob("*/*/rep*/meta.json")):
+        meta, a, b = load_run(folder)
+        tables.append(ops_table(meta, a, b).assign(
+            variant=meta["variant"], profile=meta["profile"], rep=meta["rep"],
+            d_base_ms=meta["d_base_ms"], workload_start=meta["timestamps"]["workload_start"]))
+    return pd.concat(tables, ignore_index=True)
+
+
 SUMMARY_METRICS = ["C_final", "R_50", "R_150", "R_500", "late_ms", f"late_{LATE_CAP_CHECK_MS}_ms",
                    "p50_ms", "p95_ms", "p99_ms", "max_ms", "mean_received_ms", "time_to_complete_ms",
                    "overhead", "packets_ab", "packets_ba", "early_share"]
@@ -151,6 +162,11 @@ SUMMARY_METRICS = ["C_final", "R_50", "R_150", "R_500", "late_ms", f"late_{LATE_
 
 def summarize(metrics: pd.DataFrame) -> pd.DataFrame:
     """Mean and 95 % CI half-width (t-distribution) per (variant, profile)."""
+    return summarize_columns(metrics, SUMMARY_METRICS)
+
+
+def summarize_columns(metrics: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    """`summarize` for any metric columns: `<col>` mean and `<col>_ci`."""
     rows = []
     for (variant, profile), group in metrics.groupby(["variant", "profile"], sort=False):
         n = len(group)
@@ -158,7 +174,7 @@ def summarize(metrics: pd.DataFrame) -> pd.DataFrame:
                "d_base_ms": group["d_base_ms"].iloc[0],
                "sweep_loss_pct": group["sweep_loss_pct"].iloc[0]}
         t = stats.t.ppf(0.975, n - 1) if n > 1 else np.nan
-        for col in SUMMARY_METRICS:
+        for col in columns:
             values = group[col].dropna()
             row[col] = values.mean()
             row[f"{col}_ci"] = t * values.std(ddof=1) / np.sqrt(len(values)) if len(values) > 1 else np.nan
