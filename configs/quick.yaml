@@ -23,11 +23,11 @@ variants: [v1, v2]
 # Plain netem argument strings ("" = ideal: netem without arguments).
 profiles:
   ideal:   ""
-  delay:   "delay 40ms 10ms distribution normal"
+  jitter:  "delay 50ms 40ms"                 # uniform 10-90 ms: reorders a lot
   loss2:   "delay 30ms loss 2%"
   loss10:  "delay 30ms loss 10%"
   burst:   "delay 30ms loss gemodel 2% 30% 100% 0%"
-  reorder: "delay 30ms reorder 25% 50%"
+  reorder: "delay 30ms reorder 25%"         # no correlation (it lowers the rate)
   bad:     "delay 80ms 30ms distribution normal loss 5%"
 
 # Point N becomes profile `loss<N>` = "<base> loss <N>%". Points equal to a

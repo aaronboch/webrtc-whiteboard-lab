@@ -1,0 +1,20 @@
+# Temporary: does netem's correlation option weaken reordering?
+# quick-1 measured only ~8 % early packets for "reorder 25% 50%" (expected 25 %).
+#
+#   sudo "$(which uv)" run harness/orchestrator.py configs/reorder-test.yaml --out runs/reorder-test
+#   uv run analysis/analyze.py runs/reorder-test      (column early_share in metrics.csv)
+
+seed: 42
+netem_seed: 1000
+duration_s: 15
+warmup_s: 1
+drain_s: 3
+strip: true
+gaps: true
+repetitions: 2
+
+variants: [v1, v2]
+
+profiles:
+  reorder:        "delay 30ms reorder 25% 50%"   # as in experiment.yaml
+  reorder_nocorr: "delay 30ms reorder 25%"       # without correlation
