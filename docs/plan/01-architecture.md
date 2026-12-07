@@ -221,11 +221,11 @@ Profiles are plain netem argument strings, so they can be copied into the report
 | Name | netem args (per direction) | Purpose |
 |---|---|---|
 | ideal | *(none)* | Baseline / sanity |
-| delay | `delay 40ms 10ms distribution normal` | Jitter only |
+| jitter | `delay 50ms 40ms` | Strong jitter (uniform 10–90 ms). Ops are 16.7 ms apart, so packets often overtake each other and arrive **later** than the base delay: the realistic case where V2's in-order delivery costs latency. Replaced `delay 40ms 10ms distribution normal` on 2026-12-07, which barely reordered and gave identical V1/V2 results. |
 | loss2 | `delay 30ms loss 2%` | Mild loss |
 | loss10 | `delay 30ms loss 10%` | Heavy loss |
 | burst | `delay 30ms loss gemodel 2% 30% 100% 0%` | Gilbert-Elliott burst loss: average about 6% loss, mean burst about 3 packets (breaks redundancy) |
-| reorder | `delay 30ms reorder 25% 50%` | Reordering |
+| reorder | `delay 30ms reorder 25%` | Reordering: 25 % of packets skip the delay. Without correlation since 2026-12-07: `25% 50%` gave only ~6 % early packets (measured in `runs/reorder-test`). |
 | bad | `delay 80ms 30ms distribution normal loss 5%` | Combined "difficult network" |
 
 In addition, a **loss sweep** (loss ∈ {0, 5, 10, 15, 20}% at `delay 30ms`; 1 % and 2 % were dropped on 2026-12-03 because they only look like small versions of 5 %, while the V1/V2 crossover lies between 15 and 20 %) is generated from the `sweep:` config key for line plots. It is not a profile itself.
@@ -233,7 +233,7 @@ In addition, a **loss sweep** (loss ∈ {0, 5, 10, 15, 20}% at `delay 30ms`; 1 %
 Notes:
 
 - netem `reorder` requires `delay`, and large jitter alone already reorders packets.
-- **Expected result:** reordering barely affects V1 and V3, because ops are order-independent. Only V2 (ordered delivery) suffers. That is a finding to explain in the report, not a bug.
+- **netem `reorder` only makes packets earlier** (they skip the delay), never later. An early packet in V2 waits at most until its predecessor arrives, i.e. its latency stays ≤ the base delay, so the excess latency `E` and with it `R_D`/p99 cannot get worse (measured 2026-12-07: V2 held early ops ~14 ms, V1 delivered them at ~1 ms). That is a finding for the report, not a bug. The cost of in-order delivery under reordering shows in `jitter`, where packets also arrive late.
 - Optionally add `rate 1mbit` to make overhead costs visible.
 - **netem `seed` is supported** (verified 2026-11-05 on the VM's Debian 13 kernel and iproute2: `tc qdisc show` lists a `seed`, which netem picks at random when none is given). Each repetition gets a fixed netem seed (`netem_seed + repetition index`), appended to the profile's args as `seed <n>`. Repetition k then uses the same random sequence in every variant, so the runs are reproducible.
   - A shared seed does not mean identical drops across variants: the random sequence is consumed per packet, and the variants send different packet streams (e.g. V3 adds ACKs and retransmissions).

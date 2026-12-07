@@ -100,10 +100,17 @@ events_a.json  events_b.json  meta.json  canvas_a.png  canvas_b.png  heatmap_b.p
 
 ### Mean behavior ("verbessertes mittleres Verhalten")
 
-**Mean effective latency:** the mean of `L_i` over *all* sent ops.
+**Mean lateness** (`late_ms`, decided 2026-12-07): the mean over *all* sent ops of the excess latency, capped at **500 ms**:
 
-- An op that is still missing at the end counts as `t_end_of_drain − t_send(i)`, which is how long it had actually been missing when measurement stopped. This is the standard right-censored definition.
-- Always report it together with `C_final` and `R_150`, because it depends on the drain length.
+- a received op counts `E_i` clipped to [0, 500] ms (arriving earlier than the base delay counts as on time, not as a bonus);
+- a missing op counts 500 ms: more than 500 ms late is as useless for the live view as never arriving.
+- It equals 500 ms × the share of late ops averaged over all deadlines D ∈ [0, 500] ms (the mean of `1 − R_D`), so it is the averaged form of the headline metric, and it does not depend on the run or drain length.
+- **Sensitivity:** the same with a 1000 ms cap (`late_1000_ms`). `analyze.py` prints the profiles whose best variant changes between the two caps (quick-1: only `loss20`, a borderline case).
+- **Missing is not weighted extra on purpose:** that a missing op is worse for the *final picture* is what `C_final` measures. Folding both into one number with an exchange rate ("one missing op = X ms") lets that rate decide the winner (quick-1: from about X = 1000 ms V2 wins every profile, i.e. the metric collapses into `C_final`). Aktualität and Vollständigkeit are separate criteria in the assignment, and V3's goal is to win on both, so they are reported side by side.
+
+**Rejected: censored mean effective latency** (the original plan): a missing op counted `t_end_of_drain − t_send(i)`. Its weight then depends on when the op was sent (3–18 s in the quick config, 10–40 s in the full one), so the value is roughly loss rate × (drain + half the run length): driven by the configuration, not the network, and not comparable across configs (quick-1, `loss20`: V1 2193 ms vs V2 156 ms although V2 delivers fewer ops on time).
+
+The mean latency of the *received* ops (`mean_received_ms`) is context only: it hides loss, because V1 drops exactly the ops that would be late.
 
 ## 6. Statistics & plots (`analysis/plots.py`)
 

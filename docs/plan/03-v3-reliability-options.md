@@ -124,7 +124,7 @@ All options **A–E stay candidates**. Implementing one is required; implementin
 | Combines the strengths of A/B and C: best expected "mean behavior" | The most code: it builds on A/B and C |
 | Repair never hurts the live view | More parameters to tune and justify |
 
-**Expected:** the best `R_150` and mean effective latency under `loss10`/`bad`, and `C_final` ≈ 1, at the cost of more overhead than D.
+**Expected:** the best `R_150` and mean lateness under `loss10`/`bad`, and `C_final` ≈ 1, at the cost of more overhead than D.
 
 ## Comparison overview
 

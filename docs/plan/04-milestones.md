@@ -59,7 +59,7 @@ Rule of thumb: **commit after every step**, and add a line to `docs/llm-usage.md
 | Step | Task | Done when |
 |---|---|---|
 | 4.1 | `analysis/analyze.py`: load a run folder and join sends and receives by `seq` into a per-op DataFrame (`t_send`, `t_recv_first`, `L`, `kind`). | Prints the per-op table for one run |
-| 4.2 | Per-run metrics: p50/p95/p99, `R_50/150/500` (on excess latency), `C_final`, `C(t)`, wire overhead ratio (from `tc -s`), mean effective latency (censored). Writes `metrics.csv`. | Values match a hand check of one run |
+| 4.2 | Per-run metrics: p50/p95/p99, `R_50/150/500` (on excess latency), `C_final`, `C(t)`, wire overhead ratio (from `tc -s`), mean lateness capped at 500 ms (sensitivity: 1000 ms; replaced the censored mean effective latency, see `02` §5), packets per direction. Writes `metrics.csv`. | Values match a hand check of one run |
 | 4.3 | Aggregation across repetitions: mean ± 95% CI per (variant, profile). | `summary.csv` |
 | 4.4 | `analysis/plots.py`: latency CDF, latency over send time, `R_150`/`C_final` against loss rate, overhead bars, ground-truth overlay. | PNG/PDF figures in `runs/<ts>/figures/` |
 | 4.5 | Sanity checks from the checklist below (ideal profile, netem drops). | All checks pass |

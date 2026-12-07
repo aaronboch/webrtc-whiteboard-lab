@@ -10,7 +10,7 @@ Changes relative to the original notes. All of them are reviewed and incorporate
 6. **Apply netem only after the channel is open.** Signaling is never impaired and no tc filter rules are needed. This answers the question in the notes about how to control netem in a simpler way.
 7. **Log `bufferedAmount`.** SCTP congestion control also slows V1 under loss. This effect is easy to overlook and worth a paragraph in the report.
 8. **Add a burst loss (Gilbert-Elliott) profile.** Redundancy (option C) breaks down there, which makes the evaluation honest.
-9. **Use `R_D` as the headline metric** (the share of ops on time within deadline D). It combines Aktualität and Vollständigkeit for the live view. Pair it with `C_final` for eventual completeness and with the mean effective latency for "mittleres Verhalten".
+9. **Use `R_D` as the headline metric** (the share of ops on time within deadline D). It combines Aktualität and Vollständigkeit for the live view. Pair it with `C_final` for eventual completeness and with the mean lateness (capped at 500 ms, `02` §5) for "mittleres Verhalten".
 10. **Use Debian 13 instead of Fedora.** It has official Playwright support, netem in the default kernel, and a stable kernel for the whole semester (`01-architecture.md` §3.5). Record the Chrome, kernel and iproute2 versions in `meta.json`.
 11. **Keep `docs/llm-usage.md` from day one.** The professor requires documentation of how the AI was used. Log it as you go instead of reconstructing it at the end.
 12. **One YAML config with the matrix,** as in the notes, plus metadata per run. No separate profile system.
