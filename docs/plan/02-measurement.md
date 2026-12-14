@@ -30,7 +30,7 @@ Logs are kept in memory in the page and dumped once at the end through `page.eva
 |---|---|
 | Sender | `send {seq, t, bytes, kind: data \| retransmit \| redundant \| control}` |
 | Sender | `dc.bufferedAmount` sampled every 50 ms. SCTP congestion control throttles even V1 under loss, and this makes it visible. |
-| Receiver | `recv {seq, t, duplicate, viaRepair}` |
+| Receiver | `recv {seq, tSend, t, bytes, duplicate}` (V3 adds a repaired flag) |
 | Receiver (V3) | feedback messages sent (ACK / NACK / stroke status) |
 | Both | `pc.getStats()` snapshot at start and end: data-channel `messagesSent`/`messagesReceived` and `bytesSent`/`bytesReceived`, transport bytes, candidate-pair RTT |
 | Orchestrator | `tc -s qdisc show` per namespace, final screenshots of both canvases, `meta.json` |
@@ -89,7 +89,7 @@ events_a.json  events_b.json  meta.json  canvas_a.png  canvas_b.png  heatmap_b.p
 ### Vollständigkeit (completeness)
 
 - **`C_final`** = delivered / sent after the drain phase. This is computed exactly from the `seq` sets.
-- The `C(t)` curve: completeness over time.
+- *Not implemented for V1/V2:* the `C(t)` curve (completeness over time). V1 never repairs and V2 is always complete, so `C_final` plus time-to-complete say the same. Keep it in mind as a V3 figure, where it shows how fast each option closes the gaps (dropped from 4.2 on 2026-12-14).
 - Time-to-complete: the last op's arrival relative to the end of drawing.
 
 ### Kommunikationsaufwand (overhead)
@@ -130,12 +130,12 @@ Implemented in `analysis/plots.py` (2026-12-07), German labels, variant colors a
 - **Canvas** with two modes, toggled by the control bar or the `H` key:
   - **True color:** the segments as drawn.
   - **Latency heatmap:** each segment is colored by `L` on a continuous scale from green (≤ 50 ms) through yellow to red (≥ 500 ms, clamped). A small legend sits in the corner.
-- Segments repaired by V3 get a thin outline, so repairs are visible.
-- Missing segments are simply absent.
-- **Both peers visualize what they receive:** the heatmap, repair outlines and HUD always describe the ops that arrived from the other peer, whichever side drew them (`01` §2 "Symmetric peers").
+- Repairs by V3 are marked in the packet strip (N1) as a blue band on the cell; an outline on the canvas would hide the latency color.
+- Missing segments are drawn as dashed grey gap lines within a stroke (N3).
+- **Both peers visualize what they receive:** the heatmap, packet strip, gap lines and HUD always describe the ops that arrived from the other peer, whichever side drew them (`01` §2 "Symmetric peers").
 - **HUD:** variant, current network profile, connection state, received / sent, and the live p95 of received ops.
 - **Control bar** (live testing only): profile dropdown, clear local / clear all, view mode (see `01` §2 "Live controls").
-- **Ground-truth overlay (report figure):** `plots.py` renders it from the logs, with received segments colored by latency and missing ones in gray. It needs no browser work.
+- **Ground-truth overlay (report figure):** the receiver's `heatmap_b.png` screenshot (received segments in latency colors, missing ones as gap lines); the event logs have no coordinates to redraw it (see §6).
 - *Only if time:* the pixel-diff percentage between the sender's and receiver's final canvas. Completeness is already exact via `seq`.
 
 ## 8. Nice-to-have live visualizations (decide later)

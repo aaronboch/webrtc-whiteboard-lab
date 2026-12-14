@@ -46,7 +46,7 @@ Rule of thumb: **commit after every step**, and add a line to `docs/llm-usage.md
 |---|---|---|
 | 3.1 | `configs/experiment.yaml` + loader: expands variants × profiles × repetitions plus the loss sweep into a list of runs (sweep points that equal a profile run once; see `01` §4). | `--dry-run` prints the list of runs and the estimated campaign time, without root |
 | 3.2 | Start the signaling server once per session. `run_once()`: wait until the server has no peers left from the previous run, launch both browsers in their namespaces, open the page, wait for the channel to open, apply netem, warm up 3 s, run the workload, drain, `dumpMetrics()`, clear netem, close the browsers. **Why the wait:** the server may not have seen the old pages' close yet; a new page can then pair with a closing one, the pairing breaks during the workload and the rest of the ops are never sent (seen in a step 2.2 test). A small `/status` endpoint on the server (number of connected peers) makes the wait easy. | A single `v1/ideal` run writes `events_a.json` + `events_b.json`; two runs back to back both send every op |
-| 3.3 | Add `meta.json` (variant, profile, netem args, workload and netem seed, Chrome/kernel/iproute2 versions, git commit, timestamps), `tc.txt` and screenshots. | Run folder complete |
+| 3.3 | Add `meta.json` (variant, profile, netem args, workload and netem seed, Chrome/kernel/iproute2 versions, git commit, timestamps), `tc -s` counters (in `meta.json`) and screenshots. | Run folder complete |
 | 3.4 | Matrix loop with `try/finally` cleanup (netem always cleared, browsers closed); skip already finished runs (resume). | Killing it halfway and restarting continues the campaign |
 | 3.5 | `--manual [--profile P] [--variant V]`: set up the environment and open 2 headed browsers (A in `ns_a`, B in `ns_b`), no workload; clear netem on Ctrl+C. | You can draw by hand in both windows with the chosen profile active, and each window shows the metrics for what it receives |
 | 3.6 | Control bar, part 2: live profile switching. The dropdown sends `set_profile` over the signaling WebSocket; the server (manual mode) runs `tc qdisc replace` in both namespaces and broadcasts `profile_changed`; the HUD shows the current profile. | Switching `ideal` → `loss10` → `ideal` while drawing changes the behavior visibly, with no reconnect |
@@ -58,12 +58,12 @@ Rule of thumb: **commit after every step**, and add a line to `docs/llm-usage.md
 
 | Step | Task | Done when |
 |---|---|---|
-| 4.1 | `analysis/analyze.py`: load a run folder and join sends and receives by `seq` into a per-op DataFrame (`t_send`, `t_recv_first`, `L`, `kind`). | Prints the per-op table for one run |
-| 4.2 | Per-run metrics: p50/p95/p99, `R_50/150/500` (on excess latency), `C_final`, `C(t)`, wire overhead ratio (from `tc -s`), mean lateness capped at 500 ms (sensitivity: 1000 ms; replaced the censored mean effective latency, see `02` §5), packets per direction. Writes `metrics.csv`. | Values match a hand check of one run |
-| 4.3 | Aggregation across repetitions: mean ± 95% CI per (variant, profile). | `summary.csv` |
-| 4.4 | `analysis/plots.py`: latency CDF, latency over send time, `R_150`/`C_final` against loss rate, overhead bars, ground-truth overlay. | PNG/PDF figures in `runs/<ts>/figures/` |
-| 4.5 | Sanity checks from the checklist below (ideal profile, netem drops). | All checks pass |
-| 4.6 | **Stage-1 campaign: V1 and V2 across all profiles.** | First results figures |
+| 4.1 | `analysis/analyze.py`: load a run folder and join sends and receives by `seq` into a per-op DataFrame (`t_send`, `t_recv_first`, `L`, `kind`). | Prints the per-op table for one run ✅ |
+| 4.2 | Per-run metrics: p50/p95/p99, `R_50/150/500` (on excess latency), `C_final`, time-to-complete, wire overhead ratio (from `tc -s`), mean lateness capped at 500 ms (sensitivity: 1000 ms; replaced the censored mean effective latency, see `02` §5), packets per direction. Writes `metrics.csv`. (`C(t)` dropped 2026-12-14, possible V3 figure, see `02` §5.) | Values match a hand check of one run ✅ |
+| 4.3 | Aggregation across repetitions: mean ± 95% CI per (variant, profile). | `summary.csv` ✅ |
+| 4.4 | `analysis/plots.py`: latency CDF, latency over send time, `R_150`/`C_final` against loss rate, overhead bars, ground-truth overlay. | PNG/PDF figures in `runs/<ts>/figures/` ✅ |
+| 4.5 | Sanity checks from the checklist below (ideal profile, netem drops). | All checks pass ✅ |
+| 4.6 | **Stage-1 campaign: V1 and V2 across all profiles.** Open: `configs/experiment.yaml` → `runs/full-1`. Only quick campaigns so far (`quick-2`: current profiles, all checks pass). | First results figures |
 
 
 ## Phase 5: V3 reliability layer (weeks 8–12)
@@ -128,10 +128,10 @@ The second V3 approach is the first thing to drop. The biggest risk is the writi
 
 ## Campaign runtime estimate
 
-- One run takes about 50 s: ~5 s browser start + signaling, 3 s warm-up, 30 s drawing, 10 s drain, ~2 s collection.
-- Example matrix: 7 variants × 7 profiles × 5 repetitions = 245 runs ≈ **3.4 h**.
-- Plus the sweep: 3 variants × 7 loss values × 5 repetitions = 105 runs ≈ **1.5 h**.
-- The full campaign of about 5 h runs overnight. Going to 10 repetitions doubles it, so use 10 only for the key comparisons.
+- One run takes about 45 s: ~2 s browser start + signaling, 3 s warm-up, 30 s drawing, 10 s drain, collection (`--dry-run` prints the estimate).
+- Stage 1 (`configs/experiment.yaml`): 2 variants × (7 profiles + 4 new sweep points `loss0/5/15/20`; `loss10` is shared) × 5 repetitions = **110 runs ≈ 82 min**.
+- Every V3 variant adds 35 runs ≈ 26 min over the profiles, 55 runs ≈ 41 min if it also runs the sweep. Consider a separate config that compares several V3 options on a few profiles.
+- Going to 10 repetitions doubles it, so use 10 only for the key comparisons.
 - During development, use 1–2 repetitions and 2–3 profiles (a few minutes).
 
 ## Verification checklist (used in 4.5 and after every V3 step)

@@ -16,7 +16,7 @@ Changes relative to the original notes. All of them are reviewed and incorporate
 12. **One YAML config with the matrix,** as in the notes, plus metadata per run. No separate profile system.
 13. **Exactly 2 peers.** Clarified with the professor (the N-peer mesh from the notes was a misunderstanding). One connection, both peers can draw and both visualize what they receive; the V1–V3 tests use one direction, which keeps the metrics clean (`01` §2).
 14. **Run as root with `--no-sandbox` in the VM.** A 2-line wrapper puts Chrome into its namespace (`01` §3.1).
-15. **Warm-up after netem, excess-latency deadlines, censored mean latency.** These keep the metrics fair across profiles (`02` §4–5).
+15. **Warm-up after netem, excess-latency deadlines, capped mean lateness.** These keep the metrics fair across profiles (`02` §4–5). 
 16. **Skip:**
     - a netem GUI (YAML strings are enough)
     - STUN/TURN

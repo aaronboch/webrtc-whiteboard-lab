@@ -5,7 +5,7 @@
 ```
 hands/
   web/                   TS + Vite + Canvas2D (static build)
-    src/main.ts            UI wiring, URL params (?variant=v1&role=sender&auto=1)
+    src/main.ts            UI wiring, URL params (?variant=v1&auto=1[&strip=0][&gaps=0][&graph=1])
     src/signaling.ts       WebSocket client: pairing, offer/answer/ICE relay, control messages
     src/peer.ts            the single RTCPeerConnection + Transport to the other peer
     src/transport.ts       Transport interface + V1/V2 (plain DataChannel)
@@ -38,14 +38,14 @@ hands/
 The app connects **exactly two peers**, A and B (confirmed with the professor on 2026-11-06), over **one `RTCPeerConnection` with one DataChannel**. No mesh, no rooms, no media server.
 
 - **Who offers:** the peer that connects to the signaling server second creates the DataChannel and sends the offer; the first one answers. Only one side ever offers, so glare cannot happen.
-- **Both peers can draw**, in the live demo at the same time. Measurements are one-way: A draws (`?role=sender`, the automated workload runs here), B only receives (`?role=receiver`).
+- **Both peers can draw**, in the live demo at the same time. Measurements are one-way: the orchestrator starts the workload on A (`app.startWorkload()` on A's page), and B only receives.
 
 **Symmetric peers:** both peers run the same code with both halves always active. There is no sender-only or receiver-only code path.
 
 - **Sending half:** assigns its own `seq`, stamps `tSend`, logs sends; for V3 also the history buffer, retransmissions and redundancy.
 - **Receiving half:** drops duplicates by `seq`, logs receives with their latency, and feeds the heatmap and HUD; for V3 also the received-set and ACK/NACK feedback.
 - So whichever peer draws, the *other* peer visualizes the metrics for those ops (A draws → B shows them, B draws → A shows them, both draw → both show them).
-- `role` only tells the automation which peer runs the workload. It never switches code off. In manual mode it is omitted.
+- There is no role parameter: which peer draws is decided only by which page the automation calls `startWorkload()` on. No code is switched off on either side.
 
 ### Transport abstraction
 

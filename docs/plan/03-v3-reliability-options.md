@@ -22,7 +22,7 @@ All options **A–E stay candidates**. Implementing one is required; implementin
   ```
 
 - **Rendering:** the receiver **renders every op immediately when it arrives**, with no head-of-line blocking, and drops duplicates by `seq`. Since segments are idempotent and order-independent, ordering never matters for the final picture.
-- **Mechanisms as config flags:** `reliable.ts` implements each mechanism once, and a variant is just a set of flags in the `variants:` map of `configs/experiment.yaml` (see `01` §4):
+- **Mechanisms as config flags:** `reliable.ts` implements each mechanism once, and a variant is just a named set of flags. The page owns them, next to `CHANNEL_OPTIONS` in `web/src/transport.ts` (registered in `parseVariant`); `configs/experiment.yaml` lists only variant names, and `meta.json` records the options the page reports (see `01` §4):
 
   ```ts
   { ack: 'none' | 'sack' | 'nack', redundancyK: 0..3, strokeRepair: bool, liveFirst: bool, adaptiveK: bool }
