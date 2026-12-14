@@ -283,14 +283,21 @@ def wayland_env() -> dict[str, str]:
     return {"XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": display}
 
 
-def launch_browser(playwright: Playwright, ns: str, headless: bool) -> Browser:
+def launch_browser(playwright: Playwright, ns: str, headless: bool,
+                   vmodule: str | None = None, log: Path | None = None) -> Browser:
     """Chrome in `ns` via chrome-ns.sh, with the measurement flags and a fresh profile.
 
-    Headed (manual mode) runs natively on Wayland.
+    Headed (manual mode) runs natively on Wayland. With `vmodule` (config key
+    chrome_vmodule, e.g. "*/webrtc/*=1": then dcsctp logs every SCTP packet in plain
+    text; a per-file pattern like "*/dcsctp/*=1" logs nothing),
+    Chrome logs at that verbosity and its stderr goes to `log`.
     """
     # The type Playwright declares for env; it replaces the env, so keep the rest.
     env: dict[str, str | float | bool] = {**os.environ, "NETNS": ns}
     args = list(CHROME_FLAGS)
+    if vmodule and log:
+        env["CHROME_STDERR"] = str(log)
+        args += ["--enable-logging=stderr", "--v=0", f"--vmodule={vmodule}"]
     if not headless:
         env |= wayland_env()
         args.append("--ozone-platform=wayland")
@@ -369,8 +376,10 @@ def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path,
         wait_server_empty(base_url)
         t["launch"] = now_ms()
         # Appended one by one, so A is closed even if B fails to start.
-        for ns in (NS_A, NS_B):
-            browsers.append(launch_browser(playwright, ns, cfg.get("headless", True)))
+        vmodule = cfg.get("chrome_vmodule")
+        for ns, name in ((NS_A, "a"), (NS_B, "b")):
+            browsers.append(launch_browser(playwright, ns, cfg.get("headless", True),
+                                           vmodule, folder / f"chrome_{name}.log"))
         page_a, page_b = (b.new_page() for b in browsers)
         page_a.goto(url)
         page_b.goto(url)
@@ -436,6 +445,7 @@ def write_meta(cfg: dict, run: Run, folder: Path, measured: dict) -> None:
         "warmup_s": cfg["warmup_s"],
         "drain_s": cfg["drain_s"],
         "page_query": page_query(cfg, run.variant),
+        "chrome_vmodule": cfg.get("chrome_vmodule"),
         "started": datetime.fromtimestamp(measured["timestamps"]["launch"] / 1000).isoformat(),
         "timestamps": measured["timestamps"],
         "tc": measured["tc"],

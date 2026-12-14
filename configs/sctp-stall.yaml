@@ -1,0 +1,25 @@
+# Diagnostic: what causes V1's stalls at 20 % loss? (02 §9)
+# In runs/full-1, 3 of 5 v1/loss20 runs (rep 0, 2, 4) had one stall of
+# 1.35-2.65 s with up to 15 KB in the sender's bufferedAmount. Same settings
+# and netem seeds as experiment.yaml, plus Chrome's SCTP packet log
+# (dcsctp's text pcap: every SCTP packet in plain text, O = sent, I = received)
+# in chrome_a.log / chrome_b.log of each run.
+#
+#   sudo -v
+#   sudo "$(which uv)" run harness/orchestrator.py configs/sctp-stall.yaml --out runs/sctp-stall
+#   uv run analysis/sctp_trace.py runs/sctp-stall/v1/loss20/rep2
+
+seed: 42
+netem_seed: 1000
+duration_s: 30
+warmup_s: 3
+drain_s: 10
+strip: true
+gaps: true
+repetitions: 20
+chrome_vmodule: "*/webrtc/*=1"   # dcsctp logs its packets only with the WebRTC-wide pattern
+
+variants: [v1]
+
+profiles:
+  loss20: "delay 30ms loss 20%"   # as the sweep point in experiment.yaml
