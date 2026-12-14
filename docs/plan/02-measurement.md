@@ -181,6 +181,30 @@ Effort: **S** ≈ a few hours, **M** ≈ 1–2 days, **L** ≈ several days.
 - **`bad` clearly favors V1** (CIs far apart), as in both quick campaigns.
 - **No crossover in the loss sweep:** at `delay 30ms`, V2 beats V1 on `R_150` at every loss rate (CIs separate at 5–15 %, overlapping at 20 %); mean lateness is equal within the CIs. The short RTT (60 ms) lets most of V2's retransmissions arrive within 150 ms. What separates the profiles is the RTT relative to the deadline, not the loss rate: under `bad` (RTT ≈ 160 ms + jitter) the repairs come too late.
 - **`burst` is a tie** on `R_150` and `late_ms`; V2 varies a lot (one run with a 2.9 s stall). The only profile whose winner changes between the 500 and 1000 ms caps.
-- **V1 stalls inside SCTP too:** at `loss20`, 3 of 5 V1 runs have one stall of 1.35–2.65 s in which the sender's `bufferedAmount` grows to 6.5–15 KB (up to ~120 ops) and live ops arrive up to 2.1 s late (hence `R_150` < `C_final` and p99 530 ms); milder under `bad` (up to 6.4 KB) and in one `burst` run, never at ≤ 15 %. Suspected cause (to be confirmed with `configs/sctp-stall.yaml`): SCTP's retransmission timer expires when data and SACKs are lost, which shrinks the congestion window and backs off the timer, even with `maxRetransmits: 0`. An "unreliable" DataChannel is not UDP; it inherits SCTP's congestion control.
+- **V1 stalls inside SCTP too:** at `loss20`, 3 of 5 V1 runs have one stall of 1.35–2.65 s in which the sender's `bufferedAmount` grows to 6.5–15 KB (up to ~120 ops) and live ops arrive up to 2.1 s late (hence `R_150` < `C_final` and p99 530 ms); milder under `bad` (up to 6.4 KB) and in one `burst` run, never at ≤ 15 %. V2 has the same stalls (`burst` 2/5, quick-1 `loss20`). Cause: see below.
 - **V1's overhead falls with loss** (2.63 at `loss2` → 2.35 at `loss20`): B acknowledges fewer packets when fewer arrive, while the payload counts every op sent.
 - Figure notes: `latenz_zeitverlauf` shows rep 0, which has no SCTP stall; the wide `burst` CI of V2 comes from one run.
+
+### SCTP send-buffer stalls (diagnostic, `runs/sctp-stall`)
+
+`configs/sctp-stall.yaml`: V1 at `loss20`, 20 repetitions, with Chrome's SCTP packet log (dcsctp logs every SCTP packet in plain text, before encryption and after decryption; `analysis/sctp_trace.py` matches both sides and marks netem drops).
+
+**Observed:**
+
+- Stalls in 7 of 20 runs, always late (13.8–28.5 s into the run), up to 5.3 s and 21.7 KB buffered. Rare and random rather than tied to the netem seed: the repetitions with `full-1`'s seeds had none (the logging shifts the packet timing slightly).
+- A never stops sending during a stall; it sends at a reduced rate (e.g. 49 packets in 2.35 s instead of ~140). The receive window B advertises (~4.7 MB) is never the limit. V1 never retransmits (no TSN sent twice); lost ops are skipped via `FORWARD-TSN` (350–570 per run).
+- B's cumulative ack (`cum`) falls further behind what A has sent as the run goes on (rep8: from 3 to over 120 TSNs within 17 s). Everything above it is reported as gap blocks, never more than 20 per `SACK`.
+- Runs whose `SACK`s reach 20 gap blocks: 5 of 6 stall, 0.2–2 s after first reaching it. Runs that never reach it: 1 of 14 (0.8 s, 18 blocks).
+
+**Mechanism (dcsctp source, `main` branch):**
+
+1. The receiver reports at most 20 gap blocks per `SACK`, the lowest ones (`kMaxGapAckBlocksReported = 20`, `rx/data_tracker.h`).
+2. The sender marks chunks as missing only below the highest reported gap block (`NackBetweenAckBlocks`, `tx/outstanding_data.cc`). Above it, lost chunks are never abandoned and received ones never acknowledged; both stay counted as bytes in flight, which are checked against the congestion window (`GetChunksToSend`, `tx/retransmission_queue.cc`).
+3. With `maxRetransmits: 0`, a chunk is abandoned on its third miss indication or on the retransmission timeout (T3), and every abandonment counts as a loss that halves the congestion window (`HandlePacketLoss`).
+4. `FORWARD-TSN` only skips a contiguous run of abandoned chunks starting at `cum`, so under heavy loss in both directions (lost `FORWARD-TSN`s and `SACK`s) `cum` creeps forward slowly.
+
+Together: under heavy loss `cum` lags; beyond 20 gaps nothing above the 20th gap is resolved; that data fills the congestion window, and A can send only as fast as `cum` advances. This explains why the stalls come late in a run (the lag has to build up) and only at high loss.
+
+**Still open:** how a stall ends. Large `FORWARD-TSN` jumps (40–95 TSNs at once, as after a T3 that abandons everything) appear only in stalling runs, but 1–3 s after the stall ended. The congestion window itself is not visible in the packets.
+
+**Fix:** none at page level. The limit and the marking logic are compiled into Chrome; `maxPacketLifeTime` would not help (time-based expiry also only applies to chunks already marked as missing) and would change V1's definition and break the V3 rule. Sending fewer, larger messages would only delay the limit. The effect is documented as a finding: it affects V1, V2 and V3 alike, and 30 s runs underestimate how often it occurs in long sessions at heavy loss. Whether V3 reacts to it is a V3 design question.
