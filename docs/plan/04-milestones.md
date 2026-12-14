@@ -68,20 +68,21 @@ Rule of thumb: **commit after every step**, and add a line to `docs/llm-usage.md
 
 ## Phase 5: V3 reliability layer (weeks 8–12)
 
-Options as described in `03-v3-reliability-options.md`. The order below reuses code at every step, and you can stop after any step.
+Options as described in `03-v3-reliability-options.md`; order per the decision of 2026-12-14 (`03` §Decision: E = C + A first, D second). Each step is a measurable variant, and you can stop after any step.
 
 | Step | Task | Done when |
 |---|---|---|
-| 5.1 | `reliable.ts` framework (one instance per peer, sending and receiving half): packet encode/decode, receiver dedup + received-set, sender history buffer with acks, tick timer, config flags. | With all mechanisms off it produces the same results as V1 |
+| 5.1 | `reliable.ts` framework (one instance per peer, sending and receiving half): packet encode/decode, receiver dedup + received-set, sender history buffer, tick timer, config flags. | With all mechanisms off it produces the same results as V1 |
 | 5.2 | **Unit-test harness:** an in-memory fake channel with seeded loss, delay and reordering (vitest). All V3 logic gets tested here without browsers, including both peers sending at once. | Tests run in < 1 s with `npm test` |
-| 5.3 | Feedback message + RTT estimator (echoed timestamps, srtt/rttvar). | Unit test: estimated RTT ≈ fake channel delay × 2 |
-| 5.4 | **Option A:** SACK feedback, fast retransmit, RTO with backoff. | Unit test: 20% loss leads to 100% delivery. Browser run: `C_final` = 1 under `loss10`. |
-| 5.5 | End-of-run: sender logs "all acked" time; retransmits are logged with `kind`. | Time-to-complete visible in metrics |
-| 5.6 | **Option C:** redundancy K (piggyback last K ops). | `R_150` improves under `loss2`/`loss10`; limits are visible under `burst` |
-| 5.7 | **Option E:** live-first (token bucket + `bufferedAmount` gate for retransmits; `adaptiveK` only if time). | `R_150` ≥ the A+C result without hurting `C_final` |
-| 5.8 | **Option B:** NACK feedback + heartbeat (swaps the feedback module of A). | Unit + browser tests: `C_final` = 1, lower overhead than A at `loss2` |
-| 5.9 | **Option D:** `STROKE_END` / `STROKE_STATUS` / `REPAIR` (D1; D2 with RDP only if time). | `C_final` = 1, lowest overhead of all V3 variants |
-| 5.10 | Tuning: small sweeps over feedback interval, K and RTO floor; document the chosen values and why. | Parameter table for the report |
+| 5.3 | **Option C:** redundancy K (piggyback last K ops). | `R_150` improves under `loss2`/`loss10`; limits are visible under `burst` |
+| 5.4 | Feedback message + RTT estimator (echoed timestamps, srtt/rttvar). | Unit test: estimated RTT ≈ fake channel delay × 2 |
+| 5.5 | **Option A:** SACK feedback, fast retransmit, RTO with backoff. | Unit test: 20% loss leads to 100% delivery. Browser run: `C_final` = 1 under `loss10`. |
+| 5.6 | End-of-run: sender logs "all acked" time; retransmits are logged with `kind`. | Time-to-complete visible in metrics |
+| 5.7 | **Option E = C + A.** | `C_final` = 1 and `R_150` ≥ C alone under `loss10`/`burst` |
+| 5.8 | Tuning: small sweeps over feedback interval, K and RTO floor; document the chosen values and why. | Parameter table for the report |
+| 5.9 | *If time:* **Option D:** `STROKE_END` / `STROKE_STATUS` / `REPAIR` (D1; D2 with RDP only if time). | `C_final` = 1, lowest overhead of all V3 variants |
+
+V3 nice-to-haves (`03` §Decision): live-first, `adaptiveK`. B is on the backburner.
 
 
 ## Phase 6: Campaign, report, talk (weeks 12–16)

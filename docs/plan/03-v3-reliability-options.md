@@ -137,15 +137,49 @@ All options **A–E stay candidates**. Implementing one is required; implementin
 | Complexity | medium | medium | low | medium | high (but reuses A/B + C) |
 | Report value | baseline, TCP analogy | RTP analogy | FEC analogy | application-specific design | "best mean behavior" |
 
-## Suggested implementation order (if implementing several)
+## Implementation order
 
-Each step reuses the previous one:
+Each step builds on the previous one, and each intermediate state is a measurable variant for the ablation in the report (same workload, same profiles, one mechanism added at a time):
 
-1. **Shared framework:** packet format, history buffer, received-set, RTT estimator, tick timer.
-2. **A (SACK-ARQ):** the first complete V3. Validates the framework.
-3. **C (redundancy K):** a few lines, and combines with anything.
-4. **E = A + C + live-first.**
-5. **B (NACK):** swaps the feedback module of A.
-6. **D (semantic):** a separate repair path that only reuses the framework.
+1. **Shared framework:** packet format, history buffer, received-set, tick timer. With every mechanism off it behaves like V1.
+2. **C (redundancy K):** the first part of E.
+3. **Feedback (A, SACK):** repairs what redundancy misses, incl. tail loss; RTT estimator.
+4. **E = C + A.** Before the full campaign, a short targeted campaign decides whether live-first is added (see §V3 nice-to-haves).
+5. *If time:* **D (semantic)**, a separate repair path that reuses the framework.
 
-The evaluation chapter then becomes an ablation study: same workload, same profiles, one mechanism changed at a time.
+## Decision (2026-12-14)
+
+**First approach: E (hybrid). Second, if time allows: D (semantic).** A, B and C are not implemented on their own; they only appear as E's building blocks.
+
+### Criteria
+
+1. **Completeness has to be timely.** Completeness matters, but waiting a second or more for it is unacceptable for a real-time application.
+2. **Moderate profiles weigh more than `bad`.** Moderate loss (`loss2`, `loss10`, `burst`) is what usually happens; a line as bad as `bad` is unusable whatever the protocol does.
+3. **Overhead is secondary.** It is worth keeping low, but the ops are so small that it hardly matters here.
+4. **Build towards the best approach first.** The second approach may build on the first, but implementing B or C first and then running out of time for E would be worse than starting with E.
+5. **Report story:** D and E tell the best story (E: best mean behavior; D: application-specific design).
+
+### Evaluation of the options
+
+| Option | Verdict | Reasoning |
+|---|---|---|
+| A SACK-ARQ | not first | Besides being V2 without head-of-line blocking, it only offers that it mirrors TCP/SCTP. There are likely better options both for performance and for how interesting the approach is. |
+| B NACK | backburner | Interesting, but doesn't stand out, and it brings its own problems (lost NACKs, tail loss). |
+| C Redundancy | only as a part of E | Appealing because it is simple, but it does not guarantee completeness, which goes against what V3 is meant to do. |
+| D Semantic | second approach | The most application-specific and the most interesting approach, and very good for the write-up. But repairs arrive only after the stroke ends (1–2 s), so timeliness stays at V1's level (criterion 1). |
+| **E Hybrid** | **first approach** | Good expected results, and it builds on A/B and C, so the report can present it step by step (ablation). It also shows why A/B alone and C alone fall short. |
+
+### Still open
+
+- **K for the redundancy part**, given the `burst` profile (mean burst about 3 packets). Decide later.
+
+### E's feedback part: A (SACK)
+
+Inside E, redundancy already recovers most losses, so the feedback only repairs what it misses (bursts longer than K, the last ops of a stroke). No measurable difference between A and B is expected there. A is chosen because it is much simpler: each ACK carries the full state, so a lost ACK is replaced by the next one; the sender's RTO covers tail loss without heartbeats; acks free the history buffer exactly; and every ACK gives an RTT sample. B would need NACK retries, heartbeats and a time-limited history on top.
+
+### V3 nice-to-haves
+
+- **Live-first** (repair queue behind a `bufferedAmount` gate and a token bucket, so repairs never queue in front of live ops in SCTP's send buffer). In quick-2 the sender's `bufferedAmount` never exceeded one op (123 B), once ~7 ops (V1, `bad`), so SCTP practically never queues at this load. **Decided by a targeted test once E is finished, before any full campaign:** run only the profiles where queuing is most likely (`bad`, `burst`, `loss20`; few repetitions) and check E's `bufferedAmount` and whether live ops are delayed. Implement live-first only if they show queuing in front of live ops. Also revisit if a `rate` limit is added to the profiles.
+- **`adaptiveK`**: adjust K from the measured loss rate. Needs the receiver to report the packet loss rate, since redundancy hides losses from op-level ACKs.
+
+**Division of work (assignment rule: architecture and fine-tuning are our own work):** the design is ours. Claude explains background, reviews our design and writes only the parts we specify.

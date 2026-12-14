@@ -64,4 +64,4 @@ Other conditions:
 
 ## Open
 
-- Which V3 options from A–E to implement. All of them stay in the plan for now.
+- ~~Which V3 options from A–E to implement.~~ Decided 2026-12-14: E first, D second if time allows (`03` §Decision). E's feedback part: A. Open: K. Nice-to-haves: live-first, `adaptiveK`.
