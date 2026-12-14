@@ -63,7 +63,7 @@ Rule of thumb: **commit after every step**, and add a line to `docs/llm-usage.md
 | 4.3 | Aggregation across repetitions: mean ± 95% CI per (variant, profile). | `summary.csv` ✅ |
 | 4.4 | `analysis/plots.py`: latency CDF, latency over send time, `R_150`/`C_final` against loss rate, overhead bars, ground-truth overlay. | PNG/PDF figures in `runs/<ts>/figures/` ✅ |
 | 4.5 | Sanity checks from the checklist below (ideal profile, netem drops). | All checks pass ✅ |
-| 4.6 | **Stage-1 campaign: V1 and V2 across all profiles.** Open: `configs/experiment.yaml` → `runs/full-1`. Only quick campaigns so far (`quick-2`: current profiles, all checks pass). | First results figures |
+| 4.6 | **Stage-1 campaign: V1 and V2 across all profiles.** `configs/experiment.yaml` → `runs/full-1` (2026-12-14, 110 runs, commit `6d07136`, all checks pass); results in `02` §9. | First results figures ✅ |
 
 
 ## Phase 5: V3 reliability layer (weeks 8–12)

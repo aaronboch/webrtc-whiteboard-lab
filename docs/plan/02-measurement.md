@@ -162,3 +162,25 @@ Effort: **S** ≈ a few hours, **M** ≈ 1–2 days, **L** ≈ several days.
 - N1 (packet strip) and N3 (inferred missing segments) are cheap and explain the core behavior best.
 - N8 (live variant switch) makes comparing variants in the demo quick.
 - N2 (latency graph) is close to free once N1 exists, because it uses the same data.
+
+## 9. Stage-1 results (`runs/full-1`, 2026-12-14)
+
+30 s × 5 repetitions, 110 runs on commit `6d07136` (clean), all sanity checks pass. Mean ± 95 % CI:
+
+| Profile | `R_150` V1 | `R_150` V2 | `late_ms` V1 | `late_ms` V2 | p99 V2 |
+|---|---|---|---|---|---|
+| `loss2` | 0.976 ± 0.003 | 0.997 ± 0.004 | 12.9 | 12.4 | 148 ms |
+| `loss10` | 0.899 ± 0.015 | 0.961 ± 0.021 | 51.6 | 48.7 | 360 ms |
+| `loss20` | 0.774 ± 0.038 | 0.803 ± 0.029 | 111.7 | 101.3 | 499 ms |
+| `burst` | 0.931 ± 0.017 | 0.927 ± 0.063 | 35.1 | 37.7 ± 28 | 911 ms |
+| `bad` | 0.950 ± 0.007 | 0.743 ± 0.042 | 37.7 | 86.4 | 428 ms |
+| `jitter` | 1.0 | 1.0 | 10.4 | 12.8 | p50: V1 51 ms, V2 60 ms |
+
+`ideal`, `loss0` and `reorder` show no V1/V2 difference.
+
+- **`bad` clearly favors V1** (CIs far apart), as in both quick campaigns.
+- **No crossover in the loss sweep:** at `delay 30ms`, V2 beats V1 on `R_150` at every loss rate (CIs separate at 5–15 %, overlapping at 20 %); mean lateness is equal within the CIs. The short RTT (60 ms) lets most of V2's retransmissions arrive within 150 ms. What separates the profiles is the RTT relative to the deadline, not the loss rate: under `bad` (RTT ≈ 160 ms + jitter) the repairs come too late.
+- **`burst` is a tie** on `R_150` and `late_ms`; V2 varies a lot (one run with a 2.9 s stall). The only profile whose winner changes between the 500 and 1000 ms caps.
+- **V1 stalls inside SCTP too:** at `loss20`, 3 of 5 V1 runs have one stall of 1.35–2.65 s in which the sender's `bufferedAmount` grows to 6.5–15 KB (up to ~120 ops) and live ops arrive up to 2.1 s late (hence `R_150` < `C_final` and p99 530 ms); milder under `bad` (up to 6.4 KB) and in one `burst` run, never at ≤ 15 %. Suspected cause (to be confirmed with `configs/sctp-stall.yaml`): SCTP's retransmission timer expires when data and SACKs are lost, which shrinks the congestion window and backs off the timer, even with `maxRetransmits: 0`. An "unreliable" DataChannel is not UDP; it inherits SCTP's congestion control.
+- **V1's overhead falls with loss** (2.63 at `loss2` → 2.35 at `loss20`): B acknowledges fewer packets when fewer arrive, while the payload counts every op sent.
+- Figure notes: `latenz_zeitverlauf` shows rep 0, which has no SCTP stall; the wide `burst` CI of V2 comes from one run.
