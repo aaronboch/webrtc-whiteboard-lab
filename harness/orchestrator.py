@@ -419,7 +419,12 @@ def run_once(playwright: Playwright, cfg: dict, run: Run, folder: Path,
     finally:
         netem.clear()
         for browser in browsers:
-            browser.close()
+            # After Ctrl+C, Chrome and Playwright's driver may already be gone
+            # and close() raises a plain Exception (see manual()); that must
+            # not replace the interrupt. Nothing is lost: meta.json, if any,
+            # is already written.
+            with contextlib.suppress(Exception):
+                browser.close()
 
 
 def write_meta(cfg: dict, run: Run, folder: Path, measured: dict) -> None:
@@ -593,7 +598,12 @@ def main() -> None:
     if args.manual:
         manual(cfg, args.profile, args.variant)
     else:
-        run_matrix(cfg, expand(cfg), out, args.limit)
+        try:
+            run_matrix(cfg, expand(cfg), out, args.limit)
+        except KeyboardInterrupt:
+            # The finally blocks have run: netem cleared, browsers closed, server stopped.
+            sys.exit("\ninterrupted: netem cleared, browsers closed; "
+                     f"rerun with --out {out} to resume")
 
 
 if __name__ == "__main__":
